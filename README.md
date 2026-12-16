@@ -1,6 +1,6 @@
 # Krita Plugins
 
-[中文](README.zh-CN.md) · [Downloads](https://github.com/nowaytouse/krita-plugins/releases/latest) · [Tracked revisions](plugins.json) · [Changes](CHANGELOG.md)
+[中文](README.zh-CN.md) · [Downloads](https://github.com/nowaytouse/krita-plugins/releases/latest) · [Optional Krita profile](docs/PROFILE.md) · [Tracked revisions](plugins.json) · [Changes](CHANGELOG.md)
 
 Four independently maintained Krita 6 plugin builds alongside the original plugin files. One Rust workspace tracks the upstreams. Each release includes the Python sources, license, upstream revision and SHA-256 checksums. This is a community collection.
 

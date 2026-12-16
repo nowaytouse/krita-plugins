@@ -199,7 +199,15 @@
  
          n_cm = Krita.instance().activeDocument().colorModel()
          n_cd = Krita.instance().activeDocument().colorDepth()
-@@ -3931,8 +3934,8 @@
+@@ -1689,5 +1692,7 @@
+     # Krita and Pigmento
+     def Krita_Read( self ):
++        if self.kcanvas is None or self.kview is None:
++            return
+         if self.kwrite == False:
+             # Document
+             kdocument = self.Document_Active()
+@@ -3931,8 +3936,8 @@
                  # Read
                  data = self.mask_file.readlines()
                  for line in data:
@@ -210,7 +218,7 @@
                  # Update
                  self.Panel_Mask_Gradient()
                  self.Mask_Pin_Color( self.mask_color, self.mask_alpha )
-@@ -3946,11 +3949,11 @@
+@@ -3946,11 +3951,11 @@
              data = self.mask_file.readlines()
              for line in data:
                  if reset == True:
@@ -226,7 +234,7 @@
              # Update
              self.Panel_Mask_Gradient()
              self.Mask_Pin_Color( self.mask_color, self.mask_alpha )
-@@ -4909,7 +4912,7 @@
+@@ -4909,7 +4914,7 @@
          widget = self.layout.history_set.mapToGlobal( self.layout.history_list.geometry().topLeft() )
          mouse = event.pos()
          qpoint = QPoint( widget.x()+mouse.x(), widget.y()+mouse.y() )
@@ -235,7 +243,7 @@
          if action == action_clear:
              self.layout.history_list.clear()
  
-@@ -4991,7 +4994,7 @@
+@@ -4991,7 +4996,7 @@
          geo = self.layout.mode.geometry()
          qpoint = geo.bottomLeft()
          position = self.layout.footer.mapToGlobal( qpoint )
@@ -244,7 +252,7 @@
          # Triggers
          if action == action_on:
              self.Mode_Index( 0 )
-@@ -6025,7 +6028,7 @@
+@@ -6025,7 +6030,7 @@
              # Scale
              size = 200
              if qimage.width() > size and qimage.height() > size:
@@ -253,7 +261,7 @@
              # Variables
              width = qimage.width()
              height = qimage.height()
-@@ -6283,8 +6286,8 @@
+@@ -6283,8 +6288,8 @@
          if self.panel_mode == panel_luma:                                   geometry = "Y4"
          # Operation Confirmation
          message = f"This operation will take a couple of minutes\nCreate { self.kdocument['cmodel'] }_{ space }_{ geometry }.zip ?"
@@ -264,7 +272,7 @@
              self.Print_Process( space, geometry )
      # Worker
      def Print_Process( self, space, geometry ):
-@@ -6371,7 +6374,7 @@
+@@ -6371,7 +6376,7 @@
      def eventFilter( self, source, event ):
          # Event
          et = event.type()
@@ -273,7 +281,7 @@
          # Panels
          panels = [
              # Panel
-@@ -6397,17 +6400,17 @@
+@@ -6397,17 +6402,17 @@
              self.layout.pin_set,
              self.layout.history_set,
              ]
@@ -296,7 +304,22 @@
              self.Size_Standard()
          return super().eventFilter( source, event )
      # Krita Canvas
-@@ -6438,12 +6441,12 @@
+@@ -6414,8 +6419,12 @@
+     def canvasChanged( self, canvas ):
+         # Canvas
+         self.kcanvas = canvas
+-        if canvas == None: self.kview = None
+-        else:              self.kview = canvas.view()
++        self.kview = canvas.view() if canvas is not None else None
++        if self.kview is None:
++            # activeNode() can dispatch queued window destruction during unsetCanvas.
++            self.kdocument = self.Document_None()
++            self.kdepth = 255
++            return
+         # Color Model
+         self.kdocument = self.Document_Active()
+         self.Panel_Document( self.kdocument )
+@@ -6438,12 +6447,12 @@
      """
  
      """
@@ -311,7 +334,7 @@
      if color_theme.value() > 128:
          self.color_1 = QColor( "#191919" )
          self.color_2 = QColor( "#e5e5e5" )
-@@ -6461,7 +6464,7 @@
+@@ -6461,7 +6470,7 @@
      # Operating System
      self.OS = str( QSysInfo.kernelType() ) # WINDOWS=winnt & LINUX=linux
      if self.OS == "winnt": # Unlocks icons in Krita for Menu Mode
@@ -320,7 +343,7 @@
      """
  
      """
-@@ -6531,7 +6534,7 @@
+@@ -6531,7 +6540,7 @@
                  self.source.dialog.progress_bar.setValue( t+1 )
                  QApplication.processEvents()
                  # Base Image to Edit
@@ -329,7 +352,7 @@
                  qimage.fill( qcolor )
                  # Range
                  for y in range( 0, depth ):
-@@ -6571,7 +6574,7 @@
+@@ -6571,7 +6580,7 @@
                  self.source.dialog.progress_bar.setValue( t+1 )
                  QApplication.processEvents()
                  # Base Image to Edit
@@ -338,7 +361,7 @@
                  qimage.fill( qcolor )
                  # Range
                  for y in range( 0, depth ):
-@@ -6616,7 +6619,7 @@
+@@ -6616,7 +6625,7 @@
                  self.source.dialog.progress_bar.setValue( t+1 )
                  QApplication.processEvents()
                  # Base Image to Edit
@@ -347,7 +370,7 @@
                  qimage.fill( qcolor )
                  # Range
                  for y in range( 0, depth ):
-@@ -6652,7 +6655,7 @@
+@@ -6652,7 +6661,7 @@
                  self.source.dialog.progress_bar.setValue( t+1 )
                  QApplication.processEvents()
                  # Base Image to Edit
