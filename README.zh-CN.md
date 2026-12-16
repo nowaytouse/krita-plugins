@@ -1,6 +1,6 @@
 # Krita 插件维护仓库
 
-[下载最新版本](https://github.com/nowaytouse/krita-plugins/releases/latest) · [上游版本清单](plugins.json) · [维护记录](CHANGELOG.md)
+[下载最新版本](https://github.com/nowaytouse/krita-plugins/releases/latest) · [可选的 Krita 配置](docs/PROFILE.md) · [上游版本清单](plugins.json) · [维护记录](CHANGELOG.md)
 
 Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部分仍依赖 PyQt5。两个版本使用同一插件标识，每个插件只需选一个。
 

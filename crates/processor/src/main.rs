@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env, fs, io, path::Path, process::Command};
 
+mod profile;
+
 type Catalog = BTreeMap<String, Plugin>;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -273,9 +275,13 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
         println!(
-            "cargo plugins <check|sync|package> [module]\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist"
+            "cargo plugins <check|sync|package> [module]\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
         );
         return Ok(());
+    }
+    if args[0] == "profile" {
+        ensure!(args.len() == 1, "usage: cargo plugins profile");
+        return profile::export();
     }
     ensure!(args.len() <= 2, "too many arguments");
     let mut catalog: Catalog = serde_json::from_str(&fs::read_to_string("plugins.json")?)?;
