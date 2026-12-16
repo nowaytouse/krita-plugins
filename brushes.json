@@ -1,0 +1,180 @@
+{
+  "Boosting_Krita_V01_2022.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "Chalks_for_Children.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "Charcoal_KA.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "deevad-bundle_25.01.bundle": {
+    "kind": "manual",
+    "url": "https://www.davidrevoy.com/article1060/krita-brushes-2025-01-bundle",
+    "note": "Compare with the author's January 2025 bundle."
+  },
+  "EO_Bundle_v2.bundle": {
+    "kind": "manual",
+    "url": "https://github.com/EyeOdin/eo_bundle",
+    "note": "Previous EO generation. Review v3 separately."
+  },
+  "Eo_Bundle_v3.bundle": {
+    "kind": "head",
+    "repo": "EyeOdin/eo_bundle",
+    "revision": "b5e3180061ca897cdc91fcfc8ae5434de5d2b170",
+    "sha256": "52c07466977ae3bf43c485971667bbb2ed19c750ee5f976ad0f481db7e9fb6ba"
+  },
+  "EO_Bundle.bundle": {
+    "kind": "manual",
+    "url": "https://github.com/EyeOdin/eo_bundle",
+    "note": "Legacy set. Compare with v3 before replacing presets."
+  },
+  "GDquest_lite_v7.bundle": {
+    "kind": "release",
+    "repo": "GDQuest/krita-free-brushes",
+    "tag": "v7",
+    "asset": 5027193,
+    "sha256": "67c66c076f3d1e4f69ca15ba1ed5ab98d74d344f1a077f1f936b51bcaa087458"
+  },
+  "HC_Basic.bundle": {
+    "kind": "manual",
+    "url": "https://zer0coil.itch.io/zer0coil-krita-brushes",
+    "note": "Hushcoil is now ZER0COIL. Compare presets before migrating."
+  },
+  "HC_Concept.bundle": {
+    "kind": "manual",
+    "url": "https://zer0coil.itch.io/zer0coil-krita-brushes",
+    "note": "Hushcoil is now ZER0COIL. Compare presets before migrating."
+  },
+  "HC_Digibrush.bundle": {
+    "kind": "manual",
+    "url": "https://zer0coil.itch.io/zer0coil-krita-brushes",
+    "note": "Hushcoil is now ZER0COIL. Compare presets before migrating."
+  },
+  "HC_Essentials.bundle": {
+    "kind": "manual",
+    "url": "https://zer0coil.itch.io/zer0coil-krita-brushes",
+    "note": "Hushcoil is now ZER0COIL. Compare presets before migrating."
+  },
+  "HC_Patterns.bundle": {
+    "kind": "manual",
+    "url": "https://zer0coil.itch.io/zer0coil-krita-brushes",
+    "note": "Hushcoil is now ZER0COIL. Compare presets before migrating."
+  },
+  "HC_Pen&Pencil.bundle": {
+    "kind": "manual",
+    "url": "https://zer0coil.itch.io/zer0coil-krita-brushes",
+    "note": "Hushcoil is now ZER0COIL. Compare presets before migrating."
+  },
+  "HC_Screentone.bundle": {
+    "kind": "manual",
+    "url": "https://zer0coil.itch.io/zer0coil-krita-brushes",
+    "note": "Hushcoil is now ZER0COIL. Compare presets before migrating."
+  },
+  "Ink_Pro_Artist.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "inkT.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "Krita_3_Default_Resources.bundle": {
+    "kind": "manual",
+    "url": "https://invent.kde.org/graphics/krita/-/tree/master/krita/data/bundles",
+    "note": "Compare with the bundles shipped in the installed Krita build."
+  },
+  "Krita_4_Default_Resources.bundle": {
+    "kind": "manual",
+    "url": "https://invent.kde.org/graphics/krita/-/tree/master/krita/data/bundles",
+    "note": "Compare with the bundles shipped in the installed Krita build."
+  },
+  "Krita_Artists_SeExpr_examples.bundle": {
+    "kind": "manual",
+    "url": "https://invent.kde.org/graphics/krita/-/tree/master/krita/data/bundles",
+    "note": "Compare with the bundles shipped in the installed Krita build."
+  },
+  "memileo-Impasto-Brushes-1.0.bundle": {
+    "kind": "manual",
+    "url": "https://krita-artists.org/t/memileo-impasto-brushes/92952",
+    "note": "Check the artist's download thread."
+  },
+  "Muses.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "nylnook-v2-art.bundle": {
+    "kind": "head",
+    "repo": "nylnook/nylnook-krita-brushes",
+    "revision": "ce681ee97a948cda787f2e30321014e140a964ae",
+    "sha256": "2717ce7f3e4c8e8690903a7530749379d349db84fd25334f8edc83299dc01998"
+  },
+  "Raghukamath-Brush-Pack.bundle": {
+    "kind": "manual",
+    "url": "https://docs.krita.org/en/resources_page.html",
+    "note": "See the Raghukamath entry in the Krita resource directory."
+  },
+  "Rakurri_Brush_Set_V2.1.bundle": {
+    "kind": "release",
+    "repo": "Rakurri/rakurri-brush-set-for-krita",
+    "tag": "V2.1",
+    "asset": 89481329,
+    "sha256": "57e93e2d5568f44ef55be8d632cf57539cd87309b4561bd18a5655018777f22d"
+  },
+  "RazcoreRad.bundle": {
+    "kind": "release",
+    "repo": "razcore-rad/krita-resources",
+    "tag": "0.5.1-beta",
+    "asset": 74766041,
+    "sha256": "566c6d9e863d6f33808cab758c385093f448552d15aff666a70e56729b8b1f4f"
+  },
+  "RGBA_brushes.bundle": {
+    "kind": "manual",
+    "url": "https://invent.kde.org/graphics/krita/-/tree/master/krita/data/bundles",
+    "note": "Compare with the bundles shipped in the installed Krita build."
+  },
+  "RZV.bundle": {
+    "kind": "manual",
+    "url": "https://github.com/razcore-rad/krita-resources",
+    "note": "Legacy RZV. Compare with RazcoreRad before replacing presets."
+  },
+  "SK_V1_.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "SK_V1.bundle": {
+    "kind": "manual",
+    "url": "https://www.ramonmiranda.com/pinceles-recursos/",
+    "note": "Ramon Miranda artist index. Verify edition and tablet variant separately."
+  },
+  "Venu_Brush_Pack(OLD).bundle": {
+    "kind": "manual",
+    "url": "https://krita-artists.org/t/venu-brush-pack/72113",
+    "note": "The author also uses the OLD suffix."
+  },
+  "wojtryb-v6-normal-anyHand.bundle": {
+    "kind": "manual",
+    "url": "https://krita-artists.org/t/version-6-0-of-wojtrybs-wont-teach-you-to-draw-brushpack-relased/13299",
+    "note": "Version 6 variants have distinct handedness and tilt settings."
+  },
+  "wojtryb-v6-tilt-leftHand.bundle": {
+    "kind": "manual",
+    "url": "https://krita-artists.org/t/version-6-0-of-wojtrybs-wont-teach-you-to-draw-brushpack-relased/13299",
+    "note": "Version 6 variants have distinct handedness and tilt settings."
+  },
+  "wojtryb-v6-tilt-rightHand.bundle": {
+    "kind": "manual",
+    "url": "https://krita-artists.org/t/version-6-0-of-wojtrybs-wont-teach-you-to-draw-brushpack-relased/13299",
+    "note": "Version 6 variants have distinct handedness and tilt settings."
+  }
+}

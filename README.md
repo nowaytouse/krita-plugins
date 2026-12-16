@@ -36,3 +36,13 @@ python3 tests/packages.py
 - Each day GitHub Actions checks upstream, compiles the candidate Python sources without running them, uploads successful proposals for two days and opens or updates one review issue. Review source diffs, licenses and patches. Test on an isolated Krita profile before accepting a proposed manifest. A held `fork_base` requires an explicit compatibility decision. Push a reviewed `v*` tag to publish the checked release.
 
 The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream license and copyright notices. [Attribution and patch scope](THIRD_PARTY_NOTICES.md).
+
+## Brush sources
+
+[Brush catalog](brushes.json) tracks public sources and reference digests. No brush binaries or personal profiles are uploaded by these commands.
+
+- `cargo plugins brushes` validates the catalog offline.
+- `cargo plugins brushes "/path/to/krita"` checks regular top-level `.bundle` files offline by filename and SHA-256. Untracked files are counted without printing their names. A file may be installed but disabled.
+- `cargo plugins brushes --check` uses authenticated GitHub CLI to check the latest release tag and asset ID or the default branch commit. The daily workflow runs the same check. Changes and lookup errors return a nonzero status. A branch update can be documentation only.
+
+Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. No command installs or replaces brushes. Verify licenses, preset coverage, dependencies and strokes in an isolated library before updating upstream pins and original file hashes. Keep tilt and handedness variants separate.

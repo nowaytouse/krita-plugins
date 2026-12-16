@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env, fs, io, path::Path, process::Command};
 
+mod brushes;
 mod profile;
 
 type Catalog = BTreeMap<String, Plugin>;
@@ -235,6 +236,26 @@ fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
     Ok(())
 }
 
+fn file_digest(path: &Path) -> Result<String> {
+    let mut digest = Sha256::new();
+    use io::Read;
+    use std::fmt::Write;
+    let mut sums = String::with_capacity(64);
+    let mut input = fs::File::open(path)?;
+    let mut buf = vec![0; 128 * 1024];
+    loop {
+        let count = input.read(&mut buf)?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buf[..count]);
+    }
+    for b in digest.finalize() {
+        write!(sums, "{b:02x}")?;
+    }
+    Ok(sums)
+}
+
 fn build(specs: &Catalog, out: &Path) -> Result<()> {
     fs::create_dir_all(out)?;
     let stage = tempfile::tempdir_in(out)?;
@@ -245,21 +266,8 @@ fn build(specs: &Catalog, out: &Path) -> Result<()> {
         package(name, p, dir).with_context(|| format!("packaging {name}"))?;
         for suffix in ["upstream", "fork"] {
             let file = format!("{name}-{suffix}.zip");
-            let mut digest = Sha256::new();
-            use io::Read;
             use std::fmt::Write;
-            let mut input = fs::File::open(dir.join(&file))?;
-            let mut buf = vec![0; 128 * 1024];
-            loop {
-                let count = input.read(&mut buf)?;
-                if count == 0 {
-                    break;
-                }
-                digest.update(&buf[..count]);
-            }
-            for b in digest.finalize() {
-                write!(sums, "{b:02x}")?;
-            }
+            sums.push_str(&file_digest(&dir.join(&file))?);
             writeln!(sums, "  {file}")?;
         }
     }
@@ -275,9 +283,12 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
         println!(
-            "cargo plugins <check|sync|package> [module]\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
+            "cargo plugins <check|sync|package> [module]\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
         );
         return Ok(());
+    }
+    if args[0] == "brushes" {
+        return brushes::run(&args[1..]);
     }
     if args[0] == "profile" {
         ensure!(args.len() == 1, "usage: cargo plugins profile");
