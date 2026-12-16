@@ -1,0 +1,348 @@
+//! Track upstream commits separately from reviewed Krita 6 builds.
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, env, fs, io, path::Path, process::Command};
+
+type Catalog = BTreeMap<String, Plugin>;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Plugin {
+    repo: String,
+    branch: String,
+    upstream: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fork_base: Option<String>,
+    patch: bool,
+}
+
+fn valid_name(s: &str) -> bool {
+    s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        && !s.contains("..")
+}
+
+fn commit(s: &str) -> Result<()> {
+    ensure!(
+        s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit()),
+        "invalid Git commit: {s}"
+    );
+    Ok(())
+}
+
+impl Plugin {
+    fn validate(&self, name: &str) -> Result<()> {
+        let parts: Vec<_> = self.repo.split('/').collect();
+        ensure!(
+            parts.len() == 2 && parts.iter().all(|p| valid_name(p)),
+            "invalid GitHub project"
+        );
+        ensure!(
+            valid_name(name) && valid_name(&self.branch),
+            "invalid module or branch"
+        );
+        commit(&self.upstream)?;
+        if let Some(base) = &self.fork_base {
+            commit(base)?;
+        }
+        ensure!(
+            self.patch == Path::new(&format!("patches/{name}.patch")).is_file(),
+            "patch declaration does not match the patches directory"
+        );
+        Ok(())
+    }
+
+    fn url(&self) -> String {
+        format!("https://github.com/{}.git", self.repo)
+    }
+
+    fn latest(&self) -> Result<String> {
+        let branch = format!("refs/heads/{}", self.branch);
+        let reply = git(
+            Path::new("."),
+            &["ls-remote", "--exit-code", "--refs", &self.url(), &branch],
+        )?;
+        let (sha, reference) = reply.split_once('\t').context("missing remote ref")?;
+        ensure!(reference == branch, "unexpected remote ref");
+        commit(sha)?;
+        Ok(sha.to_owned())
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("TZ", "UTC")
+        .args([
+            "-c",
+            "http.lowSpeedLimit=500",
+            "-c",
+            "http.lowSpeedTime=45",
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "fetch.fsckObjects=true",
+        ])
+        .args(args)
+        .output()
+        .context("cannot run git")?;
+    ensure!(
+        out.status.success(),
+        "git {}: {}",
+        args[0],
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
+}
+
+fn fetch(dir: &Path, url: &str, sha: &str) -> Result<()> {
+    let reference = format!("refs/cache/{sha}");
+    if !git(dir, &["rev-parse", "--verify", &reference]).is_ok_and(|value| value == sha) {
+        let spec = format!("{sha}:{reference}");
+        let args = ["fetch", "--quiet", "--depth=1", "--no-tags", url, &spec];
+        if let Err(first) = git(dir, &args) {
+            eprintln!("Retrying {sha} after {first}");
+            git(dir, &args)?;
+        }
+    }
+    ensure!(
+        git(
+            dir,
+            &["rev-parse", "--verify", &format!("{reference}^{{commit}}")]
+        )? == sha,
+        "commit mismatch"
+    );
+    Ok(())
+}
+
+// Apply only to a disposable index. No upstream checkout or plugin code runs here.
+fn fork_tree(dir: &Path, base: &str, patch: Option<&Path>) -> Result<String> {
+    let temp = tempfile::tempdir_in(dir)?;
+    let index = temp.path().canonicalize()?.join("index");
+    let run = |args: &[&str], patch: Option<&Path>| -> Result<String> {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(dir)
+            .env("GIT_INDEX_FILE", &index)
+            .args(args);
+        if let Some(path) = patch {
+            cmd.arg(path.canonicalize()?);
+        }
+        let out = cmd.output()?;
+        ensure!(
+            out.status.success(),
+            "git {}: {}",
+            args[0],
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
+    };
+    run(&["read-tree", base], None)?;
+    if patch.is_some() {
+        run(&["apply", "--cached", "--whitespace=nowarn"], patch)?;
+    }
+    run(&["write-tree"], None)
+}
+
+fn validate_tree(dir: &Path, tree: &str, name: &str) -> Result<()> {
+    let entries = git(dir, &["ls-tree", "-rz", tree])?;
+    let mut paths = std::collections::HashSet::new();
+    for line in entries.split_terminator('\0') {
+        let (info, path) = line.split_once('\t').context("bad tree entry")?;
+        ensure!(
+            info.starts_with("100644 blob ") || info.starts_with("100755 blob "),
+            "unexpected file type: {path}"
+        );
+        ensure!(
+            !path.contains(['\\', ':'])
+                && !path.chars().any(char::is_control)
+                && !path.split('/').any(|x| matches!(x, "" | "." | "..")
+                    || x.eq_ignore_ascii_case(".git")
+                    || x.ends_with([' ', '.']))
+                && paths.insert(path.to_lowercase()),
+            "unsafe or duplicate path: {path}"
+        );
+        ensure!(
+            !path.ends_with(".desktop") || path == format!("{name}.desktop"),
+            "unexpected plugin: {path}"
+        );
+    }
+    for required in [
+        "license".to_string(),
+        format!("{name}.desktop"),
+        format!("{name}/__init__.py"),
+    ] {
+        ensure!(paths.contains(&required), "missing {required}");
+    }
+    let desktop = git(dir, &["show", &format!("{tree}:{name}.desktop")])?;
+    ensure!(
+        desktop
+            .lines()
+            .any(|line| line.trim() == format!("X-KDE-Library={name}")),
+        "desktop module mismatch"
+    );
+    Ok(())
+}
+
+fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
+    let dir = Path::new("target/upstreams").join(name);
+    fs::create_dir_all(&dir)?;
+    if !dir.join("HEAD").is_file() {
+        git(&dir, &["init", "--bare", "--quiet"])?;
+    }
+    let base = spec.fork_base.as_deref().unwrap_or(&spec.upstream);
+    fetch(&dir, &spec.url(), &spec.upstream)?;
+    fetch(&dir, &spec.url(), base)?;
+    let patch = Path::new("patches").join(format!("{name}.patch"));
+    let fork = fork_tree(&dir, base, spec.patch.then_some(patch.as_path()))?;
+    for (channel, sha, tree) in [
+        ("upstream", spec.upstream.as_str(), spec.upstream.as_str()),
+        ("fork", base, &fork),
+    ] {
+        validate_tree(&dir, tree, name)?;
+        let stamp = git(&dir, &["show", "-s", "--format=%ct", sha])?;
+        let filename = format!("{name}-{channel}.zip");
+        let path = output.join(&filename);
+        let notice = format!(
+            "Source: {}\nBranch: {}\nCommit: {sha}\nChannel: {channel}\nTree: {tree}\n",
+            spec.url(),
+            spec.branch
+        );
+        let notice = if channel == "fork" {
+            format!(
+                "{notice}Krita 6 selection and local modifications by nowaytouse, 2026-12-16.\nSee https://github.com/nowaytouse/krita-plugins for patches and notices.\n"
+            )
+        } else {
+            notice
+        };
+        git(
+            &dir,
+            &[
+                "archive",
+                "--format=zip",
+                &format!("--mtime=@{stamp}"),
+                &format!("--add-virtual-file=ORIGIN.txt:{notice}"),
+                &format!("--output={}", path.display()),
+                tree,
+            ],
+        )?;
+        println!("{filename} {sha}");
+    }
+    Ok(())
+}
+
+fn build(specs: &Catalog, out: &Path) -> Result<()> {
+    fs::create_dir_all(out)?;
+    let stage = tempfile::tempdir_in(out)?;
+    let path = stage.path().canonicalize()?;
+    let dir = &path;
+    let mut sums = String::new();
+    for (name, p) in specs {
+        package(name, p, dir).with_context(|| format!("packaging {name}"))?;
+        for suffix in ["upstream", "fork"] {
+            let file = format!("{name}-{suffix}.zip");
+            let mut digest = Sha256::new();
+            use io::Read;
+            use std::fmt::Write;
+            let mut input = fs::File::open(dir.join(&file))?;
+            let mut buf = vec![0; 128 * 1024];
+            loop {
+                let count = input.read(&mut buf)?;
+                if count == 0 {
+                    break;
+                }
+                digest.update(&buf[..count]);
+            }
+            for b in digest.finalize() {
+                write!(sums, "{b:02x}")?;
+            }
+            writeln!(sums, "  {file}")?;
+        }
+    }
+    fs::write(dir.join("SHA256SUMS"), sums)?;
+    for item in fs::read_dir(dir)? {
+        let item = item?;
+        fs::rename(item.path(), out.join(item.file_name()))?;
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    if args.is_empty() || args == ["--help"] {
+        println!(
+            "cargo plugins <check|sync|package> [module]\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist"
+        );
+        return Ok(());
+    }
+    ensure!(args.len() <= 2, "too many arguments");
+    let mut catalog: Catalog = serde_json::from_str(&fs::read_to_string("plugins.json")?)?;
+    ensure!(!catalog.is_empty(), "empty catalog");
+    for (name, p) in &catalog {
+        p.validate(name).with_context(|| name.clone())?;
+    }
+    let mut selected = catalog.clone();
+    if let Some(name) = args.get(1) {
+        ensure!(catalog.contains_key(name), "unknown module: {name}");
+        selected.retain(|k, _| k == name);
+    }
+    let mode = args[0].as_str();
+    if mode == "package" {
+        let mut out = Path::new("target/dist").to_owned();
+        if let Some(name) = args.get(1) {
+            out.push(name);
+        }
+        return build(&selected, &out);
+    }
+    ensure!(matches!(mode, "check" | "sync"), "unknown command");
+    let mut changed = Catalog::new();
+    let mut failures = Vec::new();
+    for (name, p) in &mut selected {
+        if let Some(base) = &p.fork_base {
+            println!("{name} maintained base held at {base}");
+        }
+        match p.latest() {
+            Ok(tip) if tip == p.upstream => println!("{name} current {tip}"),
+            Ok(tip) => {
+                println!(
+                    "{name} https://github.com/{}/compare/{}...{tip}",
+                    p.repo, p.upstream
+                );
+                p.upstream = tip;
+                changed.insert(name.clone(), p.clone());
+                catalog.insert(name.clone(), p.clone());
+            }
+            Err(err) => failures.push(format!("{name}: {err:#}")),
+        }
+    }
+    if mode == "sync" {
+        let out = Path::new("target/candidates");
+        fs::create_dir_all(out)?;
+        let lock = out.join("plugins.json");
+        if lock.exists() {
+            fs::remove_file(&lock)?;
+        }
+        let has_updates = !changed.is_empty();
+        for (name, p) in changed {
+            let dest = out.join(&name).join(&p.upstream);
+            if let Err(err) = build(&Catalog::from([(name.clone(), p)]), &dest) {
+                failures.push(format!("{name}: {err:#}"));
+            }
+        }
+        if has_updates && failures.is_empty() {
+            fs::write(&lock, serde_json::to_string_pretty(&catalog)? + "\n")?;
+            println!("Review {}", lock.display());
+        }
+    } else if !changed.is_empty() {
+        failures.push("upstream changed; run cargo plugins sync".into());
+    }
+    if !failures.is_empty() {
+        bail!("{}", failures.join("\n"))
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,2392 @@
+--- a/pigment_o/__init__.py
++++ b/pigment_o/__init__.py
+@@ -17,13 +17,13 @@
+ 
+ # Imports
+ from krita import *
+-from PyQt5 import *
++from PyQt6 import *
+ from .picker_docker import *
+ from .sampler_docker import *
+ 
+ 
+ # Information
+-__version__ = ' qt=5 krita=5.2.16 date=2026_03_26 '
++__version__ = ' qt=6 local port from krita=5.2.16 date=2026_03_26 '
+ __license__ = ' GPLv3+ LGPLv3+ '
+ __author__ = ' Ricardo Jeremias '
+ __email__ = ' jeremy6321478@gmail.com '
+@@ -31,6 +31,6 @@
+ 
+ 
+ # Register Krita Docker
+-Application.addDockWidgetFactory( DockWidgetFactory( "pykrita_pigment_o_picker_docker", DockWidgetFactoryBase.DockRight, Picker_Docker ) )
+-Application.addDockWidgetFactory( DockWidgetFactory( "pykrita_pigment_o_sampler_docker", DockWidgetFactoryBase.DockRight, Sampler_Docker ) )
++Application.addDockWidgetFactory( DockWidgetFactory( "pykrita_pigment_o_docker", DockWidgetFactoryBase.DockPosition.DockRight, Picker_Docker ) )
++Application.addDockWidgetFactory( DockWidgetFactory( "pykrita_pigment_o_sampler_docker", DockWidgetFactoryBase.DockPosition.DockRight, Sampler_Docker ) )
+ 
+--- a/pigment_o/engine_calculations.py
++++ b/pigment_o/engine_calculations.py
+@@ -22,8 +22,8 @@
+ import sys
+ # Krita Module
+ from krita import *
+-# PyQt5
+-from PyQt5 import QtCore
++# PyQt6
++from PyQt6 import QtCore
+ # Picker
+ from .engine_constants import *
+ 
+@@ -36,8 +36,13 @@
+ def Kritarc_Read( group, key, default, tipo ):
+     variable = default
+     read = Krita.instance().readSetting( group, key, "" )
++    if not read and group == DOCKER_PICKER and key in ("ui_channel", "ui_harmony", "ui_history", "ui_mixer", "ui_pin", "analyse_display"):
++        read = Krita.instance().readSetting("Pigment.O", key, "")
+     if read not in [ "", None ]:
+-        read = tipo( read )
++        try:
++            read = tipo( read )
++        except (ValueError, TypeError, SyntaxError):
++            return default
+         if type( default ) == type( read ):
+             variable = read
+     if variable == default:
+--- a/pigment_o/picker_docker.py
++++ b/pigment_o/picker_docker.py
+@@ -29,8 +29,9 @@
+ import shutil
+ # Krita
+ from krita import *
+-# PyQt5
+-from PyQt5 import QtWidgets, QtCore, QtGui, uic
++from ast import literal_eval
++# PyQt6
++from PyQt6 import QtWidgets, QtCore, QtGui, uic
+ # Engine
+ from .engine_name import *
+ from .engine_constants import *
+@@ -731,9 +732,9 @@
+         self.linear_p = 0
+ 
+         # Color
+-        self.color_view  = Kritarc_Read( DOCKER_PICKER, "color_view",  color_view,  eval )
+-        self.color_mark  = Kritarc_Read( DOCKER_PICKER, "color_mark",  color_mark,  eval )
+-        self.color_range = Kritarc_Read( DOCKER_PICKER, "color_range", color_range, eval )
++        self.color_view  = Kritarc_Read( DOCKER_PICKER, "color_view",  color_view,  literal_eval )
++        self.color_mark  = Kritarc_Read( DOCKER_PICKER, "color_mark",  color_mark,  literal_eval )
++        self.color_range = Kritarc_Read( DOCKER_PICKER, "color_range", color_range, literal_eval )
+ 
+         # Monochrome
+         self.color_b  = self.Color_Convert( "HEX", "#000000", 0, 0, 0, color_true.copy() )
+@@ -748,11 +749,11 @@
+         self.kelvin_l = self.Color_Convert( "HEX", "#ff4300", 0, 0, 0, color_true.copy() )
+         self.kelvin_r = self.Color_Convert( "HEX", "#bfd3ff", 0, 0, 0, color_true.copy() )
+         # Read Mixer Pole
+-        self.pole_l = Kritarc_Read( DOCKER_PICKER, "pole_l", self.color_b, eval )
+-        self.pole_r = Kritarc_Read( DOCKER_PICKER, "pole_r", self.color_w, eval )
++        self.pole_l = Kritarc_Read( DOCKER_PICKER, "pole_l", self.color_b, literal_eval )
++        self.pole_r = Kritarc_Read( DOCKER_PICKER, "pole_r", self.color_w, literal_eval )
+         # Read Mixer Linear
+-        self.linear_l = Kritarc_Read( DOCKER_PICKER, "linear_l", self.color_b, eval )
+-        self.linear_r = Kritarc_Read( DOCKER_PICKER, "linear_r", self.color_w, eval )
++        self.linear_l = Kritarc_Read( DOCKER_PICKER, "linear_l", self.color_b, literal_eval )
++        self.linear_r = Kritarc_Read( DOCKER_PICKER, "linear_r", self.color_w, literal_eval )
+ 
+         #endregion
+         #region Layout
+@@ -772,11 +773,11 @@
+             [ [0.5, 0.5], [0.5, 0.1], [0.9, 0.5], [0.5, 0.9], [0.1, 0.5] ],
+             [ [0.5, 0.275], [0.5, 0.1], [0.675, 0.275], [0.5, 0.45], [0.325, 0.275], [0.5, 0.725], [0.5, 0.55], [0.675, 0.725], [0.5, 0.9], [0.325, 0.725] ]
+             ]
+-        self.gamut_profile = Kritarc_Read( DOCKER_PICKER, "gamut_profile", gamut_profile, eval )
++        self.gamut_profile = Kritarc_Read( DOCKER_PICKER, "gamut_profile", gamut_profile, literal_eval )
+ 
+         # Panel Plane
+         plane_color = [ self.zorn_w.copy(), self.zorn_y.copy(), self.zorn_r.copy(), self.zorn_b.copy() ]
+-        self.plane_color = Kritarc_Read( DOCKER_PICKER, "plane_color", plane_color, eval )
++        self.plane_color = Kritarc_Read( DOCKER_PICKER, "plane_color", plane_color, literal_eval )
+         self.plane_matrix = None
+         self.plane_margin = 10
+         self.plane_split = 2
+@@ -821,7 +822,7 @@
+             ]
+ 
+         # Pin
+-        self.pin_color = Kritarc_Read( DOCKER_PICKER, "pin_color", self.pin_color, eval )
++        self.pin_color = Kritarc_Read( DOCKER_PICKER, "pin_color", self.pin_color, literal_eval )
+ 
+         # History
+         self.cursor_inside = None
+@@ -839,18 +840,18 @@
+         #region Docker Header
+ 
+         # Docker User interface
+-        self.ui_harmony = Kritarc_Read( DOCKER_PICKER, "ui_harmony", False, eval )
+-        self.ui_channel = Kritarc_Read( DOCKER_PICKER, "ui_channel", True,  eval )
+-        self.ui_mixer   = Kritarc_Read( DOCKER_PICKER, "ui_mixer",   False, eval )
+-        self.ui_pin     = Kritarc_Read( DOCKER_PICKER, "ui_pin",     False, eval )
+-        self.ui_history = Kritarc_Read( DOCKER_PICKER, "ui_history", False, eval )
++        self.ui_harmony = Kritarc_Read( DOCKER_PICKER, "ui_harmony", False, literal_eval )
++        self.ui_channel = Kritarc_Read( DOCKER_PICKER, "ui_channel", True,  literal_eval )
++        self.ui_mixer   = Kritarc_Read( DOCKER_PICKER, "ui_mixer",   False, literal_eval )
++        self.ui_pin     = Kritarc_Read( DOCKER_PICKER, "ui_pin",     False, literal_eval )
++        self.ui_history = Kritarc_Read( DOCKER_PICKER, "ui_history", False, literal_eval )
+ 
+         #endregion
+         #region Dialog Interface
+ 
+         # Harmony
+         self.harmony_rule  = Kritarc_Read( DOCKER_PICKER, "harmony_rule",  harmony_5,    str )
+-        self.harmony_edit  = Kritarc_Read( DOCKER_PICKER, "harmony_edit",  False,        eval )
++        self.harmony_edit  = Kritarc_Read( DOCKER_PICKER, "harmony_edit",  False,        literal_eval )
+         # Panel
+         self.panel_mode    = Kritarc_Read( DOCKER_PICKER, "panel_mode",    panel_square, str )
+         self.wheel_mode    = Kritarc_Read( DOCKER_PICKER, "wheel_mode",    "DIGITAL",    str ) # "DIGITAL" "ANALOG"
+@@ -859,7 +860,7 @@
+         self.hue_shape     = Kritarc_Read( DOCKER_PICKER, "hue_shape",     "TRIANGLE",   str ) # "None" "TRIANGLE" "SQUARE" "DIAMOND"
+         self.gamut_mask    = Kritarc_Read( DOCKER_PICKER, "gamut_mask",    "FULL",       str ) # "FULL" "TRIANGLE" "SQUARE" "HEXAGON" "CIRCLE_1" "CIRCLE_2" "NONE"
+         self.mask_folder   = Kritarc_Read( DOCKER_PICKER, "mask_folder",   "SPHERE",     str ) # "SPHERE" "USER"
+-        self.mask_edit     = Kritarc_Read( DOCKER_PICKER, "mask_edit",     False,        eval )
++        self.mask_edit     = Kritarc_Read( DOCKER_PICKER, "mask_edit",     False,        literal_eval )
+         # Mixer
+         self.mixer_space   = Kritarc_Read( DOCKER_PICKER, "mixer_space",   "LRGB",       str )
+ 
+@@ -867,16 +868,16 @@
+         #region Dialog Color
+ 
+         # Channel Format
+-        self.format_index    = Kritarc_Read( DOCKER_PICKER, "format_index",    False, eval )
+-        self.format_value    = Kritarc_Read( DOCKER_PICKER, "format_value",    False, eval )
+-        self.format_hueshine = Kritarc_Read( DOCKER_PICKER, "format_hueshine", False, eval )
++        self.format_index    = Kritarc_Read( DOCKER_PICKER, "format_index",    False, literal_eval )
++        self.format_value    = Kritarc_Read( DOCKER_PICKER, "format_value",    False, literal_eval )
++        self.format_hueshine = Kritarc_Read( DOCKER_PICKER, "format_hueshine", False, literal_eval )
+ 
+         #endregion
+         #region Dialog Extras
+ 
+         # Analyse
+         self.analyse_list = None
+-        self.analyse_display = Kritarc_Read( DOCKER_PICKER, "analyse_display", False, eval )
++        self.analyse_display = Kritarc_Read( DOCKER_PICKER, "analyse_display", False, literal_eval )
+ 
+         # Shortcuts
+         self.key_1_mode = Kritarc_Read( DOCKER_PICKER, "key_1_mode", "CMYK_1", str )
+@@ -895,7 +896,7 @@
+         self.cs_luminosity = Kritarc_Read( DOCKER_PICKER, "cs_luminosity", "Rec.709", str )
+         self.cs_matrix = Kritarc_Read( DOCKER_PICKER, "cs_matrix", "sRGB (D50)", str )
+         # Performance
+-        self.performance_release = Kritarc_Read( DOCKER_PICKER, "performance_release", False, eval )
++        self.performance_release = Kritarc_Read( DOCKER_PICKER, "performance_release", False, literal_eval )
+ 
+         #endregion
+     def Setting( self ):
+@@ -1580,6 +1581,7 @@
+         # Read Color
+         """
+         from krita import *
++from ast import literal_eval
+ 
+         color_fg = Krita.instance().activeWindow().activeView().foregroundColor()
+         vfg = color_fg.componentsOrdered()
+@@ -1595,6 +1597,7 @@
+         # Write Color
+         """
+         from krita import *
++from ast import literal_eval
+ 
+         n_cm = Krita.instance().activeDocument().colorModel()
+         n_cd = Krita.instance().activeDocument().colorDepth()
+@@ -3931,8 +3934,8 @@
+                 # Read
+                 data = self.mask_file.readlines()
+                 for line in data:
+-                    if line.startswith( "mask_color=" ) == True:   self.mask_color = eval( line.replace( "mask_color=", "" ) )
+-                    if line.startswith( "mask_alpha=" ) == True:   self.mask_alpha = eval( line.replace( "mask_alpha=", "" ) )
++                    if line.startswith( "mask_color=" ) == True:   self.mask_color = literal_eval( line.replace( "mask_color=", "" ) )
++                    if line.startswith( "mask_alpha=" ) == True:   self.mask_alpha = literal_eval( line.replace( "mask_alpha=", "" ) )
+                 # Update
+                 self.Panel_Mask_Gradient()
+                 self.Mask_Pin_Color( self.mask_color, self.mask_alpha )
+@@ -3946,11 +3949,11 @@
+             data = self.mask_file.readlines()
+             for line in data:
+                 if reset == True:
+-                    if line.startswith( "default_color=" ) == True: self.mask_color = eval( line.replace( "default_color=", "" ) )
+-                    if line.startswith( "default_alpha=" ) == True: self.mask_alpha = eval( line.replace( "default_alpha=", "" ) )
++                    if line.startswith( "default_color=" ) == True: self.mask_color = literal_eval( line.replace( "default_color=", "" ) )
++                    if line.startswith( "default_alpha=" ) == True: self.mask_alpha = literal_eval( line.replace( "default_alpha=", "" ) )
+                 else:
+-                    if line.startswith( "mask_color=" ) == True:    self.mask_color = eval( line.replace( "mask_color=", "" ) )
+-                    if line.startswith( "mask_alpha=" ) == True:    self.mask_alpha = eval( line.replace( "mask_alpha=", "" ) )
++                    if line.startswith( "mask_color=" ) == True:    self.mask_color = literal_eval( line.replace( "mask_color=", "" ) )
++                    if line.startswith( "mask_alpha=" ) == True:    self.mask_alpha = literal_eval( line.replace( "mask_alpha=", "" ) )
+             # Update
+             self.Panel_Mask_Gradient()
+             self.Mask_Pin_Color( self.mask_color, self.mask_alpha )
+@@ -4909,7 +4912,7 @@
+         widget = self.layout.history_set.mapToGlobal( self.layout.history_list.geometry().topLeft() )
+         mouse = event.pos()
+         qpoint = QPoint( widget.x()+mouse.x(), widget.y()+mouse.y() )
+-        action = qmenu.exec_( qpoint )
++        action = qmenu.exec( qpoint )
+         if action == action_clear:
+             self.layout.history_list.clear()
+ 
+@@ -4991,7 +4994,7 @@
+         geo = self.layout.mode.geometry()
+         qpoint = geo.bottomLeft()
+         position = self.layout.footer.mapToGlobal( qpoint )
+-        action = qmenu.exec_( position )
++        action = qmenu.exec( position )
+         # Triggers
+         if action == action_on:
+             self.Mode_Index( 0 )
+@@ -6025,7 +6028,7 @@
+             # Scale
+             size = 200
+             if qimage.width() > size and qimage.height() > size:
+-                qimage = qimage.scaled( size, size, QtCore.Qt.KeepAspectRatio, QtCore.Qt.FastTransformation )
++                qimage = qimage.scaled( size, size, QtCore.Qt.AspectRatioMode.KeepAspectRatio, QtCore.Qt.TransformationMode.FastTransformation )
+             # Variables
+             width = qimage.width()
+             height = qimage.height()
+@@ -6283,8 +6286,8 @@
+         if self.panel_mode == panel_luma:                                   geometry = "Y4"
+         # Operation Confirmation
+         message = f"This operation will take a couple of minutes\nCreate { self.kdocument['cmodel'] }_{ space }_{ geometry }.zip ?"
+-        boolean = QMessageBox.question( QWidget(), DOCKER_PICKER, message, QMessageBox.Yes, QMessageBox.Abort )
+-        if boolean == QMessageBox.Yes:
++        boolean = QMessageBox.question( QWidget(), DOCKER_PICKER, message, QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.Abort )
++        if boolean == QMessageBox.StandardButton.Yes:
+             self.Print_Process( space, geometry )
+     # Worker
+     def Print_Process( self, space, geometry ):
+@@ -6371,7 +6374,7 @@
+     def eventFilter( self, source, event ):
+         # Event
+         et = event.type()
+-        modifier_all = QtCore.Qt.ShiftModifier | QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier
++        modifier_all = QtCore.Qt.KeyboardModifier.ShiftModifier | QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier
+         # Panels
+         panels = [
+             # Panel
+@@ -6397,17 +6400,17 @@
+             self.layout.pin_set,
+             self.layout.history_set,
+             ]
+-        if ( et == QEvent.Resize and source in panels ):
++        if ( et == QEvent.Type.Resize and source in panels ):
+             self.Size_Update()
+-        if ( et == QEvent.ContextMenu and source == self.layout.history_list ):
++        if ( et == QEvent.Type.ContextMenu and source == self.layout.history_list ):
+             self.History_Menu( event )
+         # Mode
+-        if ( et == QEvent.MouseButtonPress and source is self.layout.mode ):
++        if ( et == QEvent.Type.MouseButtonPress and source is self.layout.mode ):
+             self.Mode_Press( event )
+-        if ( et == QEvent.Wheel and source is self.layout.mode ):
++        if ( et == QEvent.Type.Wheel and source is self.layout.mode ):
+             self.Mode_Wheel( event )
+         # Settings
+-        if ( et == QEvent.MouseButtonPress and event.modifiers() == modifier_all and source is self.layout.settings ):
++        if ( et == QEvent.Type.MouseButtonPress and event.modifiers() == modifier_all and source is self.layout.settings ):
+             self.Size_Standard()
+         return super().eventFilter( source, event )
+     # Krita Canvas
+@@ -6438,12 +6441,12 @@
+     """
+ 
+     """
+-    # qimage = QImage( byte_array, width, height, QImage.Format_RGBA8888 )
++    # qimage = QImage( byte_array, width, height, QImage.Format.Format_RGBA8888 )
+     """
+ 
+     """
+     # Krita Theme
+-    color_theme = QApplication.palette().color( QPalette.Window )
++    color_theme = QApplication.palette().color( QPalette.ColorRole.Window )
+     if color_theme.value() > 128:
+         self.color_1 = QColor( "#191919" )
+         self.color_2 = QColor( "#e5e5e5" )
+@@ -6461,7 +6464,7 @@
+     # Operating System
+     self.OS = str( QSysInfo.kernelType() ) # WINDOWS=winnt & LINUX=linux
+     if self.OS == "winnt": # Unlocks icons in Krita for Menu Mode
+-        QApplication.setAttribute( Qt.AA_DontShowIconsInMenus, False )
++        QApplication.setAttribute( Qt.ApplicationAttribute.AA_DontShowIconsInMenus, False )
+     """
+ 
+     """
+@@ -6531,7 +6534,7 @@
+                 self.source.dialog.progress_bar.setValue( t+1 )
+                 QApplication.processEvents()
+                 # Base Image to Edit
+-                qimage = QImage( qsize, QImage.Format_RGB32 )
++                qimage = QImage( qsize, QImage.Format.Format_RGB32 )
+                 qimage.fill( qcolor )
+                 # Range
+                 for y in range( 0, depth ):
+@@ -6571,7 +6574,7 @@
+                 self.source.dialog.progress_bar.setValue( t+1 )
+                 QApplication.processEvents()
+                 # Base Image to Edit
+-                qimage = QImage( qsize, QImage.Format_RGB32 )
++                qimage = QImage( qsize, QImage.Format.Format_RGB32 )
+                 qimage.fill( qcolor )
+                 # Range
+                 for y in range( 0, depth ):
+@@ -6616,7 +6619,7 @@
+                 self.source.dialog.progress_bar.setValue( t+1 )
+                 QApplication.processEvents()
+                 # Base Image to Edit
+-                qimage = QImage( qsize, QImage.Format_RGB32 )
++                qimage = QImage( qsize, QImage.Format.Format_RGB32 )
+                 qimage.fill( qcolor )
+                 # Range
+                 for y in range( 0, depth ):
+@@ -6652,7 +6655,7 @@
+                 self.source.dialog.progress_bar.setValue( t+1 )
+                 QApplication.processEvents()
+                 # Base Image to Edit
+-                qimage = QImage( qsize, QImage.Format_RGB32 )
++                qimage = QImage( qsize, QImage.Format.Format_RGB32 )
+                 qimage.fill( qcolor )
+                 # Range
+                 for y in range( 0, depth ):
+--- a/pigment_o/picker_extension.py
++++ b/pigment_o/picker_extension.py
+@@ -18,7 +18,7 @@
+ #region Import Modules
+ 
+ from krita import *
+-from PyQt5 import Qt, QtWidgets, QtCore, QtGui, uic
++from PyQt6 import QtWidgets, QtCore, QtGui, uic
+ 
+ #endregion
+ 
+--- a/pigment_o/picker_modulo.py
++++ b/pigment_o/picker_modulo.py
+@@ -19,8 +19,8 @@
+ 
+ # Krita Module
+ from krita import *
+-# PyQt5 Modules
+-from PyQt5 import QtWidgets, QtCore, QtGui, uic
++# PyQt6 Modules
++from PyQt6 import QtWidgets, QtCore, QtGui, uic
+ # Picker
+ from .engine_constants import *
+ from .engine_calculations import *
+@@ -91,7 +91,7 @@
+         )
+     painter.setClipPath( mask )
+     # Black Circle
+-    painter.setPen( QtCore.Qt.NoPen )
++    painter.setPen( QtCore.Qt.PenStyle.NoPen )
+     painter.setBrush( QBrush( cursor_black ) )
+     painter.drawEllipse( 
+         int( ex - size1 ),
+@@ -100,7 +100,7 @@
+         int( size2 ),
+         )
+     # White Circle
+-    painter.setPen( QtCore.Qt.NoPen )
++    painter.setPen( QtCore.Qt.PenStyle.NoPen )
+     painter.setBrush( QBrush( cursor_white ) )
+     painter.drawEllipse( 
+         int( ex - size1 + w1 ),
+@@ -110,7 +110,7 @@
+         )
+ def Cursor_Zoom( painter, ex, ey, size_zoom, margin_size, hex_code ):
+     # Border
+-    painter.setPen( QtCore.Qt.NoPen )
++    painter.setPen( QtCore.Qt.PenStyle.NoPen )
+     painter.setBrush( QBrush( cursor_black ) )
+     painter.drawEllipse( 
+         int( ex - size_zoom ),
+@@ -218,7 +218,7 @@
+         qmenu_random = qmenu.addAction( "Random" )
+         qmenu_complementary = qmenu.addAction( "Complementary" )
+         # Map
+-        action = qmenu.exec_( self.mapToGlobal( event.pos() ) )
++        action = qmenu.exec( self.mapToGlobal( event.position().toPoint() ) )
+         # Triggers
+         if action == qmenu_swap:
+             self.SIGNAL_SWAP.emit()
+@@ -240,8 +240,8 @@
+     def paintEvent( self, event ):
+         # Start Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+ 
+         # Variable
+         w1 = self.ww + 1
+@@ -279,7 +279,7 @@
+                     painter.drawRect( int( 0 ), int( 0 ), int( self.other_a ), int( self.hh ) )
+         else:
+             painter.setBrush( QBrush( self.brush ) )
+-            painter.setPen( QPen( self.pen, 15, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.pen, 15, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.drawRect( int( 0 ), int( 0 ), int( w1 ), int( self.hh ) )
+ 
+ class Harmony_Swatch( QWidget ):
+@@ -343,7 +343,7 @@
+         self.update()
+     # Signals
+     def Index_Signal( self, event ):
+-        self.ex = Limit_Range( event.x(), 0, self.ww )
++        self.ex = Limit_Range( event.position().toPoint().x(), 0, self.ww )
+         percentage = self.ex / self.ww
+         self.harmony_index = Limit_Range( int( percentage * self.harmony_parts ), 0, self.harmony_parts - 1 ) + 1
+         self.SIGNAL_HARMONY_INDEX.emit( self.harmony_index )
+@@ -352,14 +352,14 @@
+     def paintEvent( self, event ):
+         # Start Qpainter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Correct Variable Range
+         self.harmony_index = Limit_Range( self.harmony_index, 0, self.harmony_parts )
+ 
+         # Swatch
+         points = list()
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         unit = int( self.ww / self.harmony_parts ) + 1
+         for i in range( 0, self.harmony_parts ):
+             # Variables
+@@ -374,10 +374,10 @@
+         # Index Cursor
+         if self.harmony_index != 0:
+             px = int( points[ self.harmony_index - 1 ] + unit * 0.5 )
+-            painter.setBrush( QtCore.Qt.NoBrush )
+-            painter.setPen( QPen( self.c_black, 6, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
++            painter.setPen( QPen( self.c_black, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.drawLine( px - 5, self.h2, px + 5, self.h2 )
+-            painter.setPen( QPen( self.c_white, 2, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_white, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.drawLine( px - 4, self.h2, px + 4, self.h2 )
+ class Harmony_Span( QWidget ):
+     SIGNAL_SPAN = QtCore.pyqtSignal( float )
+@@ -420,34 +420,34 @@
+     def mousePressEvent( self, event ):
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ShiftModifier ):
++        ex = event.position().toPoint().x()
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ShiftModifier ):
+             self.Range_Width( ex )
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ControlModifier ):
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ControlModifier ):
+             self.Range_Pin( ex )
+     def mouseMoveEvent( self, event ):
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ShiftModifier ):
++        ex = event.position().toPoint().x()
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ShiftModifier ):
+             self.Range_Width( ex )
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ControlModifier ):
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ControlModifier ):
+             self.Range_Pin( ex )
+     def mouseDoubleClickEvent( self, event ):
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ShiftModifier ):
++        ex = event.position().toPoint().x()
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ShiftModifier ):
+             self.Range_Width( ex )
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ControlModifier ):
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ControlModifier ):
+             self.Range_Pin( ex )
+     def mouseReleaseEvent( self, event ):
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ShiftModifier ):
++        ex = event.position().toPoint().x()
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ShiftModifier ):
+             self.Range_Width( ex )
+-        if ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ControlModifier ):
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ControlModifier ):
+             self.Range_Pin( ex )
+         self.SIGNAL_RELEASE.emit( 0 )
+     # Signals
+@@ -502,7 +502,7 @@
+     def paintEvent( self, event ):
+         # Start Qpainter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Variables
+         if self.harmony_rule in self.no_span:
+@@ -515,10 +515,10 @@
+                 width = 1
+ 
+         # Harmony Angle
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.c_black ) )
+         painter.drawRect( int( px ), int( 1 ), int( width ), int( 8 ) )
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.c_white ) )
+         painter.drawRect( int( px + 1 ), int( 2 ), int( width - 2 ), int( 6 ) )
+ 
+@@ -553,9 +553,9 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+         # Draw Pixmaps
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.hex_code ) )
+         painter.drawRect( 0, 0, self.ww, self.hh )
+ 
+@@ -626,7 +626,7 @@
+                 QPoint( self.ww + 1, self.h2 ),
+                 QPoint( -1, self.hh + 1 ),
+                 ] )
+-            triangle = QRegion( polygon, Qt.OddEvenFill )
++            triangle = QRegion( polygon, Qt.FillRule.OddEvenFill )
+             self.setMask( triangle )
+         if self.hue_shape == "SQUARE":
+             polygon = QPolygon( [
+@@ -635,7 +635,7 @@
+                 QPoint( self.ww + 1, self.hh + 1 ),
+                 QPoint( -1, self.hh + 1 ),
+                 ] )
+-            square = QRegion( polygon, Qt.OddEvenFill )
++            square = QRegion( polygon, Qt.FillRule.OddEvenFill )
+             self.setMask( square )
+         if self.hue_shape == "DIAMOND":
+             polygon = QPolygon( [
+@@ -644,7 +644,7 @@
+                 QPoint( self.w2, self.hh + 1 ),
+                 QPoint( -1, self.h2 ),
+                 ] )
+-            diamond = QRegion( polygon, Qt.OddEvenFill )
++            diamond = QRegion( polygon, Qt.FillRule.OddEvenFill )
+             self.setMask( diamond )
+         # Update
+         self.resize( ww, hh )
+@@ -742,47 +742,47 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Variables
+         self.ox = ex
+         self.oy = ey
+         self.ot = self.v1
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  pass
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  pass
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Snap( ex, ey )
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Events
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
+-        # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Tangent( ex )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
++        # LMB
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Tangent( ex )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Position( ex, ey, False )
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+         # Events
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Tangent( ex )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Tangent( ex )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Position( ex, ey, False )
+         self.update()
+     def mouseReleaseEvent( self, event ):
+         # Variables
+@@ -888,7 +888,7 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Variables
+         dot1 = 5
+@@ -913,18 +913,18 @@
+                 painter.setClipPath( diamond )
+             try:
+                 # Draw Pixmaps
+-                painter.setPen( QtCore.Qt.NoPen )
+-                painter.setBrush( QtCore.Qt.NoBrush )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
++                painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+                 index = int( self.v1 * self.axis )
+                 qpixmap = self.gradient[index]
+-                render = qpixmap.scaled( self.ww, self.hh, Qt.IgnoreAspectRatio, Qt.FastTransformation )
++                render = qpixmap.scaled( self.ww, self.hh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation )
+                 painter.drawPixmap( 0, 0, render )
+             except:
+                 pass
+ 
+         # Analyse Colors
+         if self.analyse_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_gray ) )
+             hue = int( self.v1 * 360 )
+             if hue == 360:
+@@ -949,7 +949,7 @@
+ 
+         # Pinned Colors
+         if self.pin_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for pin in self.pin_list:
+                 if pin["active"] == True:
+@@ -993,14 +993,14 @@
+                 points.append( [ har_x, har_y ] )
+             length = len( points )
+             # Draw Line
+-            painter.setPen( QPen( self.c_white, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setPen( QPen( self.c_white, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+             for i in range( 1, length ):
+                 painter.drawLine( int( points[i-1][0] ), int( points[i-1][1] ), int( points[i][0] ), int( points[i][1] ) )
+             if self.harmony_rule in [ harmony_3, harmony_4 ]:
+                 painter.drawLine( int( points[0][0] ), int( points[0][1] ), int( points[length-1][0] ), int( points[length-1][1] ) )
+             # Draw Points
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for i in range( 0, length ):
+                 painter.drawEllipse( int( points[i][0] - dot1 ), int( points[i][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -1083,7 +1083,7 @@
+             int( 0 ),
+             int( self.ww ),
+             int( self.hh ),
+-            QRegion.Rectangle
++            QRegion.RegionType.Rectangle
+             )
+         if hue_shape == "None":
+             mask_region = widget_square
+@@ -1103,7 +1103,7 @@
+                 QPoint( int( self.px + tx * self.side ),             int( self.py + self.side - ty * self.side + pad ) ),
+                 QPoint( int( self.px + tx * self.side - pad ),       int( self.py + self.side - ty * self.side ) ),
+                 ] )
+-            triangle = QRegion( polygon, Qt.OddEvenFill )
++            triangle = QRegion( polygon, Qt.FillRule.OddEvenFill )
+             mask_region = widget_square.subtracted( triangle )
+         if hue_shape == "SQUARE":
+             sk = 0.2
+@@ -1112,7 +1112,7 @@
+                 int( self.py + self.side * sk - pad ),
+                 int( self.side - ( 2 * sk * self.side ) + ( 2 * pad ) ),
+                 int( self.side - ( 2 * sk * self.side ) + ( 2 * pad ) ),
+-                QRegion.Rectangle
++                QRegion.RegionType.Rectangle
+                 )
+             mask_region = widget_square.subtracted( square )
+         if hue_shape == "DIAMOND":
+@@ -1124,11 +1124,11 @@
+                     QPoint( int( self.w2 ),                         int( self.h2 + self.side * dk + pad ) ),
+                     QPoint( int( self.w2 - self.side * dk - pad ),  int( self.h2 ) ),
+                     ] )
+-            diamond = QRegion( polygon, Qt.OddEvenFill )
++            diamond = QRegion( polygon, Qt.FillRule.OddEvenFill )
+             mask_region = widget_square.subtracted( diamond )
+ 
+         # Mask
+-        mask_circle = QRegion( int( self.px ), int( self.py ), int( self.side ), int( self.side ), QRegion.Ellipse )
++        mask_circle = QRegion( int( self.px ), int( self.py ), int( self.side ), int( self.side ), QRegion.RegionType.Ellipse )
+         mask = mask_circle.intersected( mask_region )
+         self.setMask( mask )
+ 
+@@ -1170,7 +1170,7 @@
+             [ 255, 000, 255 ], # Index = 6 > magenta
+             ]
+         if self.wheel_mode == "DIGITAL":
+-            hue_shine = QConicalGradient( QPoint( w2, h2 ), 180 )
++            hue_shine = QConicalGradient( QtCore.QPointF( w2, h2 ), 180 )
+             hue_shine.setColorAt( 0.000, QColor( shine[0][0], shine[0][1], shine[0][2] ) ) # RED
+             hue_shine.setColorAt( 0.166, QColor( shine[6][0], shine[6][1], shine[6][2] ) ) # MAGENTA
+             hue_shine.setColorAt( 0.333, QColor( shine[5][0], shine[5][1], shine[5][2] ) ) # BLUE
+@@ -1179,7 +1179,7 @@
+             hue_shine.setColorAt( 0.833, QColor( shine[2][0], shine[2][1], shine[2][2] ) ) # YELLOW
+             hue_shine.setColorAt( 1.000, QColor( shine[0][0], shine[0][1], shine[0][2] ) ) # RED
+         if self.wheel_mode == "ANALOG":
+-            hue_shine = QConicalGradient( QPoint( w2, h2 ), 210 )
++            hue_shine = QConicalGradient( QtCore.QPointF( w2, h2 ), 210 )
+             hue_shine.setColorAt( 0.000, QColor( shine[0][0], shine[0][1], shine[0][2] ) ) # RED
+             hue_shine.setColorAt( 0.083, QColor( shine[6][0], shine[6][1], shine[6][2] ) ) # MAGENTA
+             hue_shine.setColorAt( 0.236, QColor( shine[5][0], shine[5][1], shine[5][2] ) ) # BLUE
+@@ -1191,19 +1191,19 @@
+         return hue_shine
+     # Mouse Interaction
+     def mousePressEvent( self, event ):
+-        if event.buttons() == QtCore.Qt.LeftButton:
++        if event.buttons() == QtCore.Qt.MouseButton.LeftButton:
+             angle = self.Cursor_Angle( event )
+             if self.harmony_list != None:
+                 self.Cursor_Harmony( angle )
+             self.Cursor_Signal( angle )
+         self.update()
+     def mouseMoveEvent( self, event ):
+-        if event.buttons() == QtCore.Qt.LeftButton:
++        if event.buttons() == QtCore.Qt.MouseButton.LeftButton:
+             angle = self.Cursor_Angle( event )
+             self.Cursor_Signal( angle )
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+-        if event.buttons() == QtCore.Qt.LeftButton:
++        if event.buttons() == QtCore.Qt.MouseButton.LeftButton:
+             angle = self.Cursor_Angle( event )
+             self.Cursor_Signal( angle )
+         self.update()
+@@ -1214,19 +1214,19 @@
+     def Cursor_Angle( self, event ):
+         # Variables
+         em = event.modifiers()
+-        ex = event.x()
+-        ey = self.hh - event.y()
++        ex = event.position().toPoint().x()
++        ey = self.hh - event.position().toPoint().y()
+         limit = 2.5
+         # Angle Measure
+         if self.wheel_mode == "DIGITAL":
+             angle = Trig_2D_Points_Lines_Angle( ex, ey, self.w2, self.h2, 0, self.h2 )
+-            if em == QtCore.Qt.ShiftModifier:   angle = int( angle )
+-            if em == QtCore.Qt.ControlModifier: angle = Limit_Angle( angle, limit )
++            if em == QtCore.Qt.KeyboardModifier.ShiftModifier:   angle = int( angle )
++            if em == QtCore.Qt.KeyboardModifier.ControlModifier: angle = Limit_Angle( angle, limit )
+             angle = angle / 360
+         elif self.wheel_mode == "ANALOG":
+             angle = Trig_2D_Points_Lines_Angle( ex, ey, self.w2, self.h2, self.ax, self.ay )
+-            if em == QtCore.Qt.ShiftModifier:   angle = int( angle )
+-            if em == QtCore.Qt.ControlModifier: angle = Limit_Angle( angle, limit )
++            if em == QtCore.Qt.KeyboardModifier.ShiftModifier:   angle = int( angle )
++            if em == QtCore.Qt.KeyboardModifier.ControlModifier: angle = Limit_Angle( angle, limit )
+             angle = Limit_Looper( angle, 360 ) / 360
+         return angle
+     def Cursor_Harmony( self, angle ):
+@@ -1246,7 +1246,7 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Variables
+         line_width = 4
+@@ -1272,12 +1272,12 @@
+                     list_pin.append( [ px, py ] )
+ 
+         # Dark Border
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.c_dark ) )
+         painter.drawPath( self.circle_02 )
+         # Dark Lines Color Reference
+-        painter.setPen( QPen( self.c_dark, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-        painter.setBrush( QtCore.Qt.NoBrush )
++        painter.setPen( QPen( self.c_dark, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+         if self.wheel_mode == "DIGITAL":
+             for digital in circle_digital:
+                 px, py = Trig_2D_Angle_Circle( self.w2, self.h2, self.side, radius - margin, digital )
+@@ -1290,14 +1290,14 @@
+         # Gradients
+         hue_shine = self.Conical_Gradient( self.w2, self.h2 )
+         # Hue Gradient
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( hue_shine ) )
+         painter.setClipPath( self.circle_01 )
+         painter.drawRect( int( self.px ), int( self.py ), int( self.side ), int( self.side ) )
+ 
+         # Light Line
+-        painter.setPen( QPen( self.c_lite, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-        painter.setBrush( QtCore.Qt.NoBrush )
++        painter.setPen( QPen( self.c_lite, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+         if length > 0:
+             line_gray = QPainterPath()
+             for point in list_point:
+@@ -1307,8 +1307,8 @@
+             painter.drawPath( line_gray )
+         # Pinned Colors
+         if self.pin_list != None:
+-            painter.setPen( QPen( self.c_lite, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setPen( QPen( self.c_lite, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+             line_gray = QPainterPath()
+             for pin in list_pin:
+                 line_gray.moveTo( int( self.w2 ), int( self.h2 ) )
+@@ -1316,8 +1316,8 @@
+             painter.setClipPath( self.circle_12 )
+             painter.drawPath( line_gray )
+         # Dark Line over Hue
+-        painter.setPen( QPen( self.c_dark, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-        painter.setBrush( QtCore.Qt.NoBrush )
++        painter.setPen( QPen( self.c_dark, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+         painter.setClipPath( self.circle_01 )
+         for point in list_point:
+             painter.drawLine( int( point[0] ), int( point[1] ), int( self.w2 ), int( self.h2 ) )
+@@ -1372,7 +1372,7 @@
+         self.v1 = 0 # 0-360 event tangent
+         self.v2 = 0
+         self.v3 = 0
+-        self.mod_3 = QtCore.Qt.ShiftModifier | QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier
++        self.mod_3 = QtCore.Qt.KeyboardModifier.ShiftModifier | QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier
+         self.previous_distance = 0
+         self.previous_rotation = 0
+ 
+@@ -1499,8 +1499,8 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Variables
+         self.ox = ex
+         self.oy = ey
+@@ -1514,22 +1514,22 @@
+         self.mask = distance > self.side * 0.5
+         self.gamut_list = self.Gamut_List()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             self.Cursor_Position( ex, ey, em, True )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == True:    self.zoom = True
+             self.Cursor_Position( ex, ey, em )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == False:    self.Cursor_Position( ex, ey, em )
+             if self.region == True:     self.Disk_Tangent( ex, ey )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == False:    pass
+             if self.region == True:     self.Disk_Snap( ex, ey )
+-        if ( eb == QtCore.Qt.LeftButton and em == self.mod_3 ):
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == self.mod_3 ):
+             if self.region == False:    pass
+             if self.region == True:     self.previous_rotation = self.Previous_Rotation()
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):
+             if self.region == False:    pass
+             if self.region == True:     self.Disk_Snap( ex, ey )
+         # Update
+@@ -1538,25 +1538,25 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             self.Cursor_Position( ex, ey, em )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == True:    self.zoom = True
+             self.Cursor_Position( ex, ey, em )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == False:    self.Cursor_Position( ex, ey, em )
+             if self.region == True:     self.Disk_Tangent( ex, ey )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == False:    pass
+             if self.region == True:     self.Disk_Snap( ex, ey )
+-        if ( eb == QtCore.Qt.LeftButton and em == self.mod_3 ):
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == self.mod_3 ):
+             if self.region == False:    pass
+             if self.region == True:     self.Disk_Rotation( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):
+             if self.region == False:    pass
+             if self.region == True:     self.Cursor_Position( ex, ey, em )
+         # Update
+@@ -1565,25 +1565,25 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             self.Cursor_Position( ex, ey, em )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == True:    self.zoom = True
+             self.Cursor_Position( ex, ey, em )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == False:    self.Cursor_Position( ex, ey, em )
+             if self.region == True:     self.Disk_Tangent( ex, ey )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             if self.region == False:    pass
+             if self.region == True:     self.Disk_Snap( ex, ey )
+-        if ( eb == QtCore.Qt.LeftButton and em == self.mod_3 ):
++        if ( eb == QtCore.Qt.MouseButton.LeftButton and em == self.mod_3 ):
+             if self.region == False:    pass
+             if self.region == True:     self.Disk_Rotation( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):
+             if self.region == False:    pass
+             if self.region == True:     self.Cursor_Position( ex, ey, em )
+         # Update
+@@ -1610,8 +1610,8 @@
+         if self.mask == False:
+             # Hue
+             angle = Trig_2D_Points_Lines_Angle( 0, self.h2, self.w2, self.h2, ex, ey )
+-            if em == QtCore.Qt.ShiftModifier:   angle = int( angle)
+-            if em == QtCore.Qt.ControlModifier: angle = Limit_Angle( angle, 2.5 )
++            if em == QtCore.Qt.KeyboardModifier.ShiftModifier:   angle = int( angle)
++            if em == QtCore.Qt.KeyboardModifier.ControlModifier: angle = Limit_Angle( angle, 2.5 )
+             if self.wheel_mode == "DIGITAL":    hue = angle / 360
+             if self.wheel_mode == "ANALOG":     hue = Limit_Looper( angle + hue_a, 360 ) / 360
+             # Saturation
+@@ -1761,7 +1761,7 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Variables
+         line_width = 5
+@@ -1790,12 +1790,12 @@
+                     list_pin.append( [ px, py ] )
+ 
+         # Dark Border
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.c_dark ) )
+         painter.drawPath( self.circle_02 )
+         # Dark Lines
+-        painter.setPen( QPen( self.c_dark, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-        painter.setBrush( QtCore.Qt.NoBrush )
++        painter.setPen( QPen( self.c_dark, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+         if self.wheel_mode == "DIGITAL":
+             for digital in circle_digital:
+                 px, py = Trig_2D_Angle_Circle( self.w2, self.h2, self.side, radius - margin, digital )
+@@ -1806,8 +1806,8 @@
+                 painter.drawLine( int( px ), int( py ), int( self.w2 ), int( self.h2 ) )
+ 
+         # Line Gray
+-        painter.setPen( QPen( self.c_lite, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-        painter.setBrush( QtCore.Qt.NoBrush )
++        painter.setPen( QPen( self.c_lite, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+         if length > 0:
+             line_gray = QPainterPath()
+             for point in list_point:
+@@ -1818,8 +1818,8 @@
+ 
+         # Ring Pin Points
+         if self.pin_list != None:
+-            painter.setPen( QPen( self.c_lite, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setPen( QPen( self.c_lite, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+             line_gray = QPainterPath()
+             for pin in list_pin:
+                 line_gray.moveTo( int( self.w2 ), int( self.h2 ) )
+@@ -1834,8 +1834,8 @@
+             if self.gradient != None and self.axis > 0:
+                 try:
+                     # Draw Pixmaps
+-                    painter.setPen( QtCore.Qt.NoPen )
+-                    painter.setBrush( QtCore.Qt.NoBrush )
++                    painter.setPen( QtCore.Qt.PenStyle.NoPen )
++                    painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+                     index = int( self.v3 * self.axis )
+                     qpixmap = self.gradient[index]
+                     qbrush = QBrush( qpixmap )
+@@ -1845,7 +1845,7 @@
+                         qtransform.scale( int( self.disk_s1 ) / 255, int( self.disk_s1 ) / 255 )
+                         qbrush.setTransform( qtransform )
+                     # Painter
+-                    painter.setPen( QtCore.Qt.NoPen )
++                    painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                     painter.setBrush( qbrush )
+                 except:
+                     pass
+@@ -1854,11 +1854,11 @@
+             gdy = self.disk_py
+             gds = self.disk_s1
+             if self.gamut_mask == "FULL":
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 painter.drawEllipse( int( gdx ), int( gdy ), int( gds ), int( gds ) )
+             elif self.gamut_mask == "TRIANGLE":
+                 # Polygon
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 poly = QPolygon( [
+                     QPoint( int( gdx + gds * self.gi_t1[1][0] ), int( gdy + gds * self.gi_t1[1][1] ) ),
+                     QPoint( int( gdx + gds * self.gi_t1[2][0] ), int( gdy + gds * self.gi_t1[2][1] ) ),
+@@ -1866,7 +1866,7 @@
+                     ] )
+                 painter.drawPolygon( poly )
+                 # Display Subjective Primaries
+-                painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++                painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+                 painter.setBrush( QBrush( self.c_white ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_t1[0][0] - dot1 ), int( gdy + gds * self.gi_t1[0][1] - dot1 ), int( dot2 ), int( dot2 ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_t1[1][0] - dot1 ), int( gdy + gds * self.gi_t1[1][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -1874,7 +1874,7 @@
+                 painter.drawEllipse( int( gdx + gds * self.gi_t1[3][0] - dot1 ), int( gdy + gds * self.gi_t1[3][1] - dot1 ), int( dot2 ), int( dot2 ) )
+             elif self.gamut_mask == "SQUARE":
+                 # Polygon
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 poly = QPolygon( [
+                     QPoint( int( gdx + gds * self.gi_s1[1][0] ), int( gdy + gds * self.gi_s1[1][1] ) ),
+                     QPoint( int( gdx + gds * self.gi_s1[2][0] ), int( gdy + gds * self.gi_s1[2][1] ) ),
+@@ -1883,7 +1883,7 @@
+                     ] )
+                 painter.drawPolygon( poly )
+                 # Display Subjective Primaries
+-                painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++                painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+                 painter.setBrush( QBrush( self.c_white ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_s1[0][0] - dot1 ), int( gdy + gds * self.gi_s1[0][1] - dot1 ), int( dot2 ), int( dot2 ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_s1[1][0] - dot1 ), int( gdy + gds * self.gi_s1[1][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -1892,7 +1892,7 @@
+                 painter.drawEllipse( int( gdx + gds * self.gi_s1[4][0] - dot1 ), int( gdy + gds * self.gi_s1[4][1] - dot1 ), int( dot2 ), int( dot2 ) )
+             elif self.gamut_mask == "HEXAGON":
+                 # Polygon
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 poly = QPolygon( [
+                     QPoint( int( gdx + gds * self.gi_h1[1][0] ), int( gdy + gds * self.gi_h1[1][1] ) ),
+                     QPoint( int( gdx + gds * self.gi_h1[2][0] ), int( gdy + gds * self.gi_h1[2][1] ) ),
+@@ -1903,7 +1903,7 @@
+                     ] )
+                 painter.drawPolygon( poly )
+                 # Display Subjective Primaries
+-                painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++                painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+                 painter.setBrush( QBrush( self.c_white ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_h1[0][0] - dot1 ), int( gdy + gds * self.gi_h1[0][1] - dot1 ), int( dot2 ), int( dot2 ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_h1[1][0] - dot1 ), int( gdy + gds * self.gi_h1[1][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -1916,10 +1916,10 @@
+                 # Profile Points
+                 path, P0, P1, P2, P3, P4 = self.Render_Circle( gdx, gdy, gds, self.gi_c1, self.circle_2 )
+                 # Polygon
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 painter.drawPath( path )
+                 # Display Subjective Primaries
+-                painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++                painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+                 painter.setBrush( QBrush( self.c_white ) )
+                 painter.drawEllipse( int( P0[0] - dot1 ), int( P0[1] - dot1 ), int( dot2 ), int( dot2 ) )
+                 painter.drawEllipse( int( P1[0] - dot1 ), int( P1[1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -1931,11 +1931,11 @@
+                 path_0, P0_0, P1_0, P2_0, P3_0, P4_0 = self.Render_Circle( gdx, gdy, gds, self.gi_c2[0:5], self.circle_2 )
+                 path_1, P0_1, P1_1, P2_1, P3_1, P4_1 = self.Render_Circle( gdx, gdy, gds, self.gi_c2[5:10], self.circle_2 )
+                 # Polygon
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 painter.drawPath( path_0 )
+                 painter.drawPath( path_1 )
+                 # Display Subjective Primaries
+-                painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++                painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+                 painter.setBrush( QBrush( self.c_white ) )
+                 # Circle 0
+                 painter.drawEllipse( int( P0_0[0] - dot1 ), int( P0_0[1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -1985,12 +1985,12 @@
+                     )
+ 
+                 # Polygon
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 painter.drawPie( rect, int( ang_a1 ), int( ang_a2 ) )
+                 painter.drawPie( rect, int( ang_b1 ), int( ang_b2 ) )
+                 painter.drawPie( rect, int( ang_c1 ), int( ang_c2 ) )
+                 # Display Subjective Primaries
+-                painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++                painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+                 painter.setBrush( QBrush( self.c_white ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_p3[0][0] - dot1 ), int( gdy + gds * self.gi_p3[0][1] - dot1 ), int( dot2 ), int( dot2 ) )
+                 painter.drawEllipse( int( gdx + gds * self.gi_p3[1][0] - dot1 ), int( gdy + gds * self.gi_p3[1][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -2003,7 +2003,7 @@
+ 
+         # Analyse Colors
+         if self.analyse_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_gray ) )
+             tone = int( self.v3 * 255 )
+             for color in self.analyse_list:
+@@ -2015,7 +2015,7 @@
+ 
+         # Pinned Colors
+         if self.pin_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for pin in self.pin_list:
+                 if pin["active"] == True:
+@@ -2035,14 +2035,14 @@
+                 list_harmony.append( [ har_x, har_y ] )
+             length = len( list_harmony )
+             # Draw Line
+-            painter.setPen( QPen( self.c_white, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setPen( QPen( self.c_white, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+             for i in range( 1, length ):
+                 painter.drawLine( int( list_harmony[i-1][0] ), int( list_harmony[i-1][1] ), int( list_harmony[i][0] ), int( list_harmony[i][1] ) )
+             if self.harmony_rule in [ harmony_3, harmony_4 ]:
+                 painter.drawLine( int( list_harmony[0][0] ), int( list_harmony[0][1] ), int( list_harmony[length-1][0] ), int( list_harmony[length-1][1] ) )
+             # Draw Points
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for i in range( 0, length ):
+                 painter.drawEllipse( int( list_harmony[i][0] - dot1 ), int( list_harmony[i][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -2242,53 +2242,53 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Variables
+         self.ox = ex
+         self.oy = ey
+         self.oz = self.v3
+         self.od = Trig_2D_Points_Distance( ex, ey, self.w2, self.h2 )
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey ); self.zoom = True
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Tangent( ex )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey ); self.zoom = True
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Tangent( ex )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.RightButton ): self.Cursor_Gamma( ex, ey )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.RightButton ): self.Cursor_Gamma( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Snap( ex, ey )
+         # Update
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey ); self.zoom = True
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Tangent( ex )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey ); self.zoom = True
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Tangent( ex )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.RightButton ): self.Cursor_Gamma( ex, ey )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Position( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.RightButton ): self.Cursor_Gamma( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Position( ex, ey )
+         # Update
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
+-        # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey ); self.zoom = True
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Tangent( ex )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
++        # LMB
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey ); self.zoom = True
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Tangent( ex )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.RightButton ): self.Cursor_Gamma( ex, ey )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Position( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.RightButton ): self.Cursor_Gamma( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Position( ex, ey )
+         # Update
+         self.update()
+     def mouseReleaseEvent( self, event ):
+@@ -2389,7 +2389,7 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Variables
+         line_width = 5
+@@ -2400,12 +2400,12 @@
+         dot2 = 10
+ 
+         # Dark Border
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.c_dark ) )
+         painter.drawPath( self.circle_02 )
+         # Dark Lines Color Reference
+-        painter.setPen( QPen( self.c_dark, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-        painter.setBrush( QtCore.Qt.NoBrush )
++        painter.setPen( QPen( self.c_dark, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+         for hexagon in circle_hexagon:
+             px, py = Trig_2D_Angle_Circle( self.w2, self.h2, self.side, radius - margin, hexagon )
+             painter.drawLine( int( px ), int( py ), int( self.w2 ), int( self.h2 ) )
+@@ -2424,12 +2424,12 @@
+                 painter.setClipPath( hexagon )
+ 
+                 # Draw Pixmaps
+-                painter.setPen( QtCore.Qt.NoPen )
+-                painter.setBrush( QtCore.Qt.NoBrush )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
++                painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+                 index = int( self.v3 * self.axis )
+                 qpixmap = self.gradient[index]
+                 if qpixmap.isNull() == False:
+-                    render = qpixmap.scaled( self.side, self.side, Qt.IgnoreAspectRatio, Qt.FastTransformation )
++                    render = qpixmap.scaled( self.side, self.side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation )
+                     painter.drawPixmap( int( self.px ), int( self.py ), render )
+ 
+                 # Reset Mask
+@@ -2444,7 +2444,7 @@
+ 
+         # Analyse Colors
+         if self.analyse_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_gray ) )
+             gamma = int( self.v3 * 360 )
+             for color in self.analyse_list:
+@@ -2455,7 +2455,7 @@
+ 
+         # Pinned Colors
+         if self.pin_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for pin in self.pin_list:
+                 if pin["active"] == True:
+@@ -2473,14 +2473,14 @@
+                 points.append( [ har_x, har_y ] )
+             length = len( points )
+             # Draw Line
+-            painter.setPen( QPen( self.c_white, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setPen( QPen( self.c_white, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+             for i in range( 1, length ):
+                 painter.drawLine( int( points[i-1][0] ), int( points[i-1][1] ), int( points[i][0] ), int( points[i][1] ) )
+             if self.harmony_rule in [ harmony_3, harmony_4 ]:
+                 painter.drawLine( int( points[0][0] ), int( points[0][1] ), int( points[length-1][0] ), int( points[length-1][1] ) )
+             # Draw Points
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for i in range( 0, length ):
+                 painter.drawEllipse( int( points[i][0] - dot1 ), int( points[i][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -2553,7 +2553,7 @@
+             QPoint( self.ww + 1, self.hh + 1 ),
+             QPoint( -1, self.hh + 1 ),
+             ] )
+-        square = QRegion( polygon, Qt.OddEvenFill )
++        square = QRegion( polygon, Qt.FillRule.OddEvenFill )
+         self.setMask( square )
+         # Update
+         self.resize( ww, hh )
+@@ -2591,47 +2591,47 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Variables
+         self.ox = ex
+         self.oy = ey
+         self.ot = self.v1
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  pass
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  pass
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Snap( ex, ey )
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Events
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Tangent( ex )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Tangent( ex )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Position( ex, ey, False )
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+         # Events
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Tangent( ex )
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Snap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Tangent( ex )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Snap( ex, ey )
+         # RMB
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.RightButton ):     self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.RightButton ):     self.Cursor_Position( ex, ey, False )
+         self.update()
+     def mouseReleaseEvent( self, event ):
+         # Variables
+@@ -2687,7 +2687,7 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Variables
+         line_width = 2
+@@ -2699,24 +2699,24 @@
+         if self.gradient != None and self.axis > 0:
+             try:
+                 # Draw Pixmaps
+-                painter.setPen( QtCore.Qt.NoPen )
+-                painter.setBrush( QtCore.Qt.NoBrush )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
++                painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+                 index = int( self.v1 * self.axis )
+                 qpixmap = self.gradient[index]
+-                render = qpixmap.scaled( self.ww, self.hh, Qt.IgnoreAspectRatio, Qt.FastTransformation )
++                render = qpixmap.scaled( self.ww, self.hh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation )
+                 painter.drawPixmap( 0, 0, render )
+             except:
+                 pass
+ 
+         # Lines
+-        painter.setPen( QPen( self.c_black, line_width, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-        painter.setBrush( QtCore.Qt.NoBrush )
++        painter.setPen( QPen( self.c_black, line_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+         painter.drawLine( int( 0 ), int( self.h2 ), int( self.ww ), int( self.h2 ) )
+         painter.drawLine( int( self.w2 ), int( 0 ), int( self.w2 ), int( self.hh ) )
+ 
+         # Analyse Colors
+         if self.analyse_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_gray ) )
+             hue = int( self.v1 * 360 )
+             for color in self.analyse_list:
+@@ -2727,7 +2727,7 @@
+ 
+         # Pinned Colors
+         if self.pin_list != None:
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for pin in self.pin_list:
+                 if pin["active"] == True:
+@@ -2748,14 +2748,14 @@
+                 points.append( [ har_x, har_y ] )
+             length = len( points )
+             # Draw Line
+-            painter.setPen( QPen( self.c_white, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setPen( QPen( self.c_white, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+             for i in range( 1, length ):
+                 painter.drawLine( int( points[i-1][0] ), int( points[i-1][1] ), int( points[i][0] ), int( points[i][1] ) )
+             if self.harmony_rule in [ harmony_3, harmony_4 ]:
+                 painter.drawLine( int( points[0][0] ), int( points[0][1] ), int( points[length-1][0] ), int( points[length-1][1] ) )
+             # Draw Points
+-            painter.setPen( QPen( self.c_black, line_poly, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
++            painter.setPen( QPen( self.c_black, line_poly, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
+             painter.setBrush( QBrush( self.c_white ) )
+             for i in range( 0, length ):
+                 painter.drawEllipse( int( points[i][0] - dot1 ), int( points[i][1] - dot1 ), int( dot2 ), int( dot2 ) )
+@@ -2838,19 +2838,19 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         self.ox = ex
+         self.oy = ey
+         # Variables
+         self.Cursor_Location( ex, ey )
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Cursor_Index()
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Source( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Cursor_Index()
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Source( ex, ey )
+         # RMB
+-        if em == QtCore.Qt.NoModifier and eb == QtCore.Qt.RightButton:
++        if em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.RightButton:
+             self.operation = None
+             self.Context_Menu( event )
+         self.update()
+@@ -2858,27 +2858,27 @@
+         # Events
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Position( ex, ey, False )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Position( ex, ey, True )
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  pass
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      self.Cursor_Swap( ex, ey )
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Position( ex, ey, False )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Position( ex, ey, True )
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  pass
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      self.Cursor_Swap( ex, ey )
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+         # Events
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Variables
+         self.Cursor_Location( ex, ey )
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Index()
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Index()
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  pass
+-        if ( em == QtCore.Qt.AltModifier and eb == QtCore.Qt.LeftButton ):      pass
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Index()
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Index()
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  pass
++        if ( em == QtCore.Qt.KeyboardModifier.AltModifier and eb == QtCore.Qt.MouseButton.LeftButton ):      pass
+         self.update()
+     def mouseReleaseEvent( self, event ):
+         # Variables
+@@ -2988,7 +2988,7 @@
+         action_random = qmenu.addAction( "Random" )
+         action_reset = qmenu.addAction( "Reset" )
+         # Mapping
+-        action = qmenu.exec_( self.mapToGlobal( event.pos() ) )
++        action = qmenu.exec( self.mapToGlobal( event.position().toPoint() ) )
+         # General
+         if action == action_random: self.SIGNAL_RANDOM.emit()
+         if action == action_reset:  self.SIGNAL_RESET.emit()
+@@ -3005,7 +3005,7 @@
+ 
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Dots
+         if self.plane_matrix != None:
+@@ -3035,7 +3035,7 @@
+             painter.setClipPath( mask )
+ 
+             # Background Squares
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( QBrush( QColor( self.c_dark ) ) )
+             painter.drawRect( qrect_tl_bg )
+             painter.drawRect( qrect_tr_bg )
+@@ -3043,19 +3043,19 @@
+             painter.drawRect( qrect_br_bg )
+ 
+             # Top Left
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( QBrush( QColor( tl_hc ) ) )
+             painter.drawRect( qrect_tl )
+             # Top Right
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( QBrush( QColor( tr_hc ) ) )
+             painter.drawRect( qrect_tr )
+             # Bottom Left
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( QBrush( QColor( bl_hc ) ) )
+             painter.drawRect( qrect_bl )
+             # Bottom Right
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( QBrush( QColor( br_hc ) ) )
+             painter.drawRect( qrect_br )
+ 
+@@ -3063,7 +3063,7 @@
+             painter.setClipping( False )
+ 
+             # Interpolation
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             for y in range( 0, self.plane_dy ):
+                 for x in range( 0, self.plane_dx ):
+                     # Read
+@@ -3074,18 +3074,18 @@
+                     painter.drawRect( px, py, pw, ph )
+ 
+             # Regions
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             if self.state_tl == True:
+-                painter.setBrush( QBrush( self.c_dark, Qt.FDiagPattern ) )
++                painter.setBrush( QBrush( self.c_dark, Qt.BrushStyle.FDiagPattern ) )
+                 painter.drawRect( 0, 0, self.w2, self.h2 )
+             if self.state_tr == True:
+-                painter.setBrush( QBrush( self.c_dark, Qt.BDiagPattern ) )
++                painter.setBrush( QBrush( self.c_dark, Qt.BrushStyle.BDiagPattern ) )
+                 painter.drawRect( self.w2, 0, self.w2, self.h2 )
+             if self.state_bl == True:
+-                painter.setBrush( QBrush( self.c_dark, Qt.BDiagPattern ) )
++                painter.setBrush( QBrush( self.c_dark, Qt.BrushStyle.BDiagPattern ) )
+                 painter.drawRect( 0, self.h2, self.w2, self.h2 )
+             if self.state_br == True:
+-                painter.setBrush( QBrush( self.c_dark, Qt.FDiagPattern ) )
++                painter.setBrush( QBrush( self.c_dark, Qt.BrushStyle.FDiagPattern ) )
+                 painter.drawRect( self.w2, self.h2, self.w2, self.h2 )
+ 
+             # Cursor
+@@ -3183,12 +3183,12 @@
+             color.setAlphaF( self.mask_alpha[i] )
+             # Images
+             img_path = QImage( mask_path[i] )
+-            img_color = QImage( img_path.width(), img_path.height(), QImage.Format_RGBA8888 )
++            img_color = QImage( img_path.width(), img_path.height(), QImage.Format.Format_RGBA8888 )
+             img_color.fill( color )
+             # Painter
+             painter = QPainter()
+             painter.begin( img_path )
+-            painter.setCompositionMode( QPainter.CompositionMode_SourceIn )
++            painter.setCompositionMode( QPainter.CompositionMode.CompositionMode_SourceIn )
+             painter.drawImage( 0, 0, img_color )
+             painter.end()
+             del painter
+@@ -3202,35 +3202,35 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         self.ox = ex
+         self.oy = ey
+         self.press = True
+         self.SIGNAL_LIVE_OFF.emit( None )
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Color( ex, ey, self.qimage )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Color( ex, ey, self.qimage ); self.zoom = True
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Color( ex, ey, self.qimage )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Color( ex, ey, self.qimage ); self.zoom = True
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Color( ex, ey, self.qimage )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Color( ex, ey, self.qimage ); self.zoom = True
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Color( ex, ey, self.qimage )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Color( ex, ey, self.qimage ); self.zoom = True
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):       self.Cursor_Color( ex, ey, self.qimage )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Cursor_Color( ex, ey, self.qimage ); self.zoom = True
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):       self.Cursor_Color( ex, ey, self.qimage )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Cursor_Color( ex, ey, self.qimage ); self.zoom = True
+         self.update()
+     def mouseReleaseEvent( self, event ):
+         # Variables
+@@ -3262,9 +3262,9 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+         # Background
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         bw = QLinearGradient( int( 0 ), int( 0 ), int( 0 ), int( self.hh ) )
+         bw.setColorAt( 0.000, self.c_lite )
+         bw.setColorAt( 1.000, self.c_dark )
+@@ -3274,7 +3274,7 @@
+         if self.mask_qpixmap != None:
+             for qpixmap in self.mask_qpixmap:
+                 if qpixmap.isNull() == False:
+-                    render = qpixmap.scaled( self.ww, self.hh, Qt.KeepAspectRatio, Qt.FastTransformation )
++                    render = qpixmap.scaled( self.ww, self.hh, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation )
+                     px = int( self.w2 - render.width() * 0.5 )
+                     py = int( self.h2 - render.height() * 0.5 )
+                     painter.drawPixmap( int( px ), int( py ), render )
+@@ -3344,46 +3344,46 @@
+         # Event
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
++        ex = event.position().toPoint().x()
+         # Start Event
+         self.ox = ex
+         self.mo = self.mv
+         # LMB
+-        if   ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.NoModifier ):
++        if   ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.NoModifier ):
+             if   self.patch == False:   self.Emit_Value_Linear( ex )
+             elif self.patch == True:    self.Snap_Mark( ex )
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ShiftModifier ):      self.Snap_Half()
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ControlModifier ):    self.Snap_Mark( ex )
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.AltModifier ):        self.Mark_Shift( ex )
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ShiftModifier ):      self.Snap_Half()
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ControlModifier ):    self.Snap_Mark( ex )
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.AltModifier ):        self.Mark_Shift( ex )
+         # RMB
+-        elif ( eb == QtCore.Qt.RightButton and em == QtCore.Qt.NoModifier ):        self.Patch_Mode()
++        elif ( eb == QtCore.Qt.MouseButton.RightButton and em == QtCore.Qt.KeyboardModifier.NoModifier ):        self.Patch_Mode()
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Event
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
++        ex = event.position().toPoint().x()
+         # LMB
+-        if   ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.NoModifier ):
++        if   ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.NoModifier ):
+             if   self.patch == False:   self.Emit_Value_Linear( ex )
+             elif self.patch == True:    self.Snap_Mark( ex )
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ShiftModifier ):      self.Snap_Half()
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ControlModifier ):    self.Snap_Mark( ex )
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ShiftModifier ):      self.Snap_Half()
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ControlModifier ):    self.Snap_Mark( ex )
+         # RMB
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.AltModifier ):        self.Mark_Shift( ex )
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.AltModifier ):        self.Mark_Shift( ex )
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+         # Event
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
++        ex = event.position().toPoint().x()
+         # LMB
+-        if   ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.NoModifier ):
++        if   ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.NoModifier ):
+             if   self.patch == False:   self.Emit_Value_Linear( ex )
+             elif self.patch == True:    self.Snap_Mark( ex )
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ShiftModifier ):      self.Snap_Half()
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.ControlModifier ):    self.Snap_Mark( ex )
+-        elif ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.AltModifier ):        self.Mark_Reset()
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ShiftModifier ):      self.Snap_Half()
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.ControlModifier ):    self.Snap_Mark( ex )
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.AltModifier ):        self.Mark_Reset()
+         self.update()
+     def mouseReleaseEvent( self, event ):
+         self.SIGNAL_TEXT.emit( "" )
+@@ -3488,12 +3488,12 @@
+         painter = QPainter( self )
+ 
+         # Background
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.c_black ) )
+         painter.drawRect( 0, 0, self.ww, self.hh )
+ 
+         # Mark
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         painter.setBrush( QBrush( self.c_white ) )
+         if self.mv <= 0 :
+             painter.drawRect( int( 0 ), int( 0 ), int( self.ww ), int( 1 ) )
+@@ -3506,7 +3506,7 @@
+         # Draw Elements
+         if self.gradient != None and self.patch == False:
+             # Gradient
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             gradient = QLinearGradient( int( 0 ), int( 0 ), int( self.ww ), int( 0 ) )
+             count = len( self.gradient ) - 1
+             for i in range( 0, count + 1 ):
+@@ -3537,7 +3537,7 @@
+             top2 = 1
+             bot2 = self.hh - 1
+             # Black Square
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( self.brush_black )
+             black = QPolygon( [
+                 QPoint( int( bl ), int( top1 ) ),
+@@ -3547,7 +3547,7 @@
+                 ] )
+             painter.drawPolygon( black )
+             # White Square
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( self.brush_white )
+             square = QPolygon( [
+                 QPoint( int( wl ), int( top2 ) ),
+@@ -3559,9 +3559,9 @@
+         elif self.gradient != None and self.patch == True:
+             # Clip Mask
+             slider = QRect( int( 1 ), int( 1 ), int( w2 ), int( h1 ) )
+-            painter.setClipRect( slider, Qt.ReplaceClip )
++            painter.setClipRect( slider, Qt.ClipOperation.ReplaceClip )
+             # Gradient
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             count = len( self.gradient )
+             for i in range( 0, count ):
+                 # Geometry
+@@ -3591,7 +3591,7 @@
+             region = r0.subtracted( r1 )
+             painter.setClipRegion( region )
+             # Colors
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.setBrush( self.brush_black )
+             painter.drawRect( int( cx ), int( 0 ), int( cw ), int( self.hh ) )
+             painter.setBrush( self.brush_white )
+@@ -3634,8 +3634,8 @@
+         self.c_gray = QColor( "#b0b0b0" )
+         self.c_black = QColor( "#000000" )
+         # Modifier Keys
+-        self.mod_1 = [ QtCore.Qt.ShiftModifier, QtCore.Qt.ControlModifier, QtCore.Qt.AltModifier ]
+-        self.mod_3 = ( QtCore.Qt.ShiftModifier | QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier )
++        self.mod_1 = [ QtCore.Qt.KeyboardModifier.ShiftModifier, QtCore.Qt.KeyboardModifier.ControlModifier, QtCore.Qt.KeyboardModifier.AltModifier ]
++        self.mod_3 = ( QtCore.Qt.KeyboardModifier.ShiftModifier | QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier )
+     # Relay
+     def Set_Size( self, ww, hh ):
+         self.ww = ww
+@@ -3667,18 +3667,18 @@
+         # Variables
+         eb = event.buttons()
+         em = event.modifiers()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB Neutral
+-        if   ( eb == QtCore.Qt.LeftButton and em == QtCore.Qt.NoModifier ): self.Swipe_String( ex, ey );    self.operation = "swipe"
+-        elif ( eb == QtCore.Qt.LeftButton and em in self.mod_1 ):           self.Swipe_Transparency( ex );  self.operation = "alpha"
+-        elif ( eb == QtCore.Qt.LeftButton and em == self.mod_3 ):           self.SIGNAL_CLEAN.emit( self.index )
++        if   ( eb == QtCore.Qt.MouseButton.LeftButton and em == QtCore.Qt.KeyboardModifier.NoModifier ): self.Swipe_String( ex, ey );    self.operation = "swipe"
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em in self.mod_1 ):           self.Swipe_Transparency( ex );  self.operation = "alpha"
++        elif ( eb == QtCore.Qt.MouseButton.LeftButton and em == self.mod_3 ):           self.SIGNAL_CLEAN.emit( self.index )
+         # Update
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Events
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Operation
+         if self.operation == "swipe":   self.Swipe_String( ex, ey )
+         if self.operation == "alpha":   self.Swipe_Transparency( ex )
+@@ -3686,8 +3686,8 @@
+         self.update()
+     def mouseDoubleClickEvent( self, event ):
+         # Events
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Operation
+         if self.operation == "swipe":   self.Swipe_String( ex, ey )
+         if self.operation == "alpha":   self.Swipe_Transparency( ex )
+@@ -3695,8 +3695,8 @@
+         self.update()
+     def mouseReleaseEvent( self, event ):
+         # Events
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Operation
+         if self.operation == "swipe":   self.Swipe_Operation( ex, ey )
+         if self.operation == "alpha":   self.Swipe_Transparency( ex )
+@@ -3725,7 +3725,7 @@
+         if self.menu[0] != None:    qmenu_apply = qmenu.addAction( self.menu[0] )
+         if self.menu[1] != None:    qmenu_save = qmenu.addAction( self.menu[1] )
+         if self.menu[2] != None:    qmenu_clean = qmenu.addAction( self.menu[2] )
+-        action = qmenu.exec_( self.mapToGlobal( QPoint( 0, 18 ) ) )
++        action = qmenu.exec( self.mapToGlobal( QPoint( 0, 18 ) ) )
+         # Triggers
+         if self.menu[0] != None and action == qmenu_apply:  self.SIGNAL_APPLY.emit( self.index )
+         if self.menu[1] != None and action == qmenu_save:   self.SIGNAL_SAVE.emit(  self.index )
+@@ -3736,8 +3736,8 @@
+         painter = QPainter( self )
+         # Null Marker
+         nn = 2
+-        painter.setBrush( QtCore.Qt.NoBrush )
+-        painter.setPen( QPen( self.c_gray, 2, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin ) )
++        painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
++        painter.setPen( QPen( self.c_gray, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin ) )
+         painter.drawLine( self.w2 - nn, self.h2, self.w2 + nn, self.h2 )
+         # Color
+         if self.qcolor != None:
+@@ -3745,7 +3745,7 @@
+             if self.alpha != 1:
+                 self.qcolor.setAlphaF( self.alpha )
+             painter.setBrush( QBrush( self.qcolor ) )
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             painter.drawRect( QRect( 1, 1, self.ww - 2, self.hh - 2 ) )
+             # Alpha Bar
+             if self.state_alpha == True:
+@@ -3755,15 +3755,15 @@
+                 width = Limit_Range( ( self.ww * self.alpha ) - 1 , 0, self.ww )
+                 # Slider
+                 painter.setBrush( QBrush( self.c_white ) )
+-                painter.setPen( QPen( self.c_black, line, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin ) )
++                painter.setPen( QPen( self.c_black, line, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin ) )
+                 painter.drawRect( QRect( int( 0 ), int( self.hh - bar - line ), int( width ), int( bar ) ) )
+         # Active
+         if self.state_active == True:
+-            painter.setBrush( QtCore.Qt.NoBrush )
+-            painter.setPen( QtCore.Qt.NoPen )
+-            painter.setPen( QPen( self.c_black, 6, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
++            painter.setPen( QPen( self.c_black, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.drawLine( self.w2 - 3, self.h2, self.w2 + 3, self.h2 )
+-            painter.setPen( QPen( self.c_white, 2, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin ) )
++            painter.setPen( QPen( self.c_white, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin ) )
+             painter.drawLine( self.w2 - 2, self.h2, self.w2 + 2, self.h2 )
+ 
+ #endregion
+@@ -3781,11 +3781,11 @@
+ 
+     # Mouse Events
+     def mousePressEvent( self, event ):
+-        if ( event.modifiers() == QtCore.Qt.NoModifier and event.buttons() == QtCore.Qt.LeftButton ):
++        if ( event.modifiers() == QtCore.Qt.KeyboardModifier.NoModifier and event.buttons() == QtCore.Qt.MouseButton.LeftButton ):
+             self.SIGNAL_PRESS.emit()
+-            QApplication.setOverrideCursor( Qt.CrossCursor )
++            QApplication.setOverrideCursor( Qt.CursorShape.CrossCursor )
+     def mouseMoveEvent( self, event ):
+-        if ( event.modifiers() == QtCore.Qt.NoModifier and event.buttons() == QtCore.Qt.LeftButton ):
++        if ( event.modifiers() == QtCore.Qt.KeyboardModifier.NoModifier and event.buttons() == QtCore.Qt.MouseButton.LeftButton ):
+             self.SIGNAL_MOVE.emit()
+     def mouseReleaseEvent( self, event ):
+         self.SIGNAL_RELEASE.emit()
+--- a/pigment_o/sampler_docker.py
++++ b/pigment_o/sampler_docker.py
+@@ -21,8 +21,9 @@
+ import webbrowser
+ # Krita
+ from krita import *
+-# PyQt5
+-from PyQt5 import QtWidgets, QtCore, QtGui, uic
++from ast import literal_eval
++# PyQt6
++from PyQt6 import QtWidgets, QtCore, QtGui, uic
+ # Engine
+ from .engine_constants import *
+ from .engine_calculations import *
+@@ -134,7 +135,7 @@
+ 
+         # Color Picker Module
+         self.pigmento_picker = None
+-        self.pigmento_picker_pyid = "pykrita_pigment_o_picker_docker"
++        self.pigmento_picker_pyid = "pykrita_pigment_o_docker"
+ 
+         #endregion
+         #region Layout
+@@ -148,7 +149,7 @@
+         self.split_method = Kritarc_Read( DOCKER_SAMPLER, "split_method", "CHANNEL", str ) # "CHANNEL" "RANGE"
+ 
+         # Neutral
+-        self.qpixmap_logo = QPixmap( os.path.join( self.directory_plugin, "ICON\\SAMPLER.png" ) )
++        self.qpixmap_logo = QPixmap( os.path.join( self.directory_plugin, "ICON", "SAMPLER.png" ) )
+         self.time = None
+ 
+         # Channel
+@@ -185,10 +186,10 @@
+         self.cs_luminosity = Kritarc_Read( DOCKER_SAMPLER, "cs_luminosity", "Rec.709", str )
+         self.cs_matrix = Kritarc_Read( DOCKER_SAMPLER, "cs_matrix", "sRGB (D50)", str )
+         # Maps
+-        self.tic_display = Kritarc_Read( DOCKER_SAMPLER, "tic_display", False, eval )
+-        self.tic_invert = Kritarc_Read( DOCKER_SAMPLER, "tic_invert", False, eval )
+-        self.tic_value = Kritarc_Read( DOCKER_SAMPLER, "tic_value", 300, eval )
+-        self.cmyk_invert = Kritarc_Read( DOCKER_SAMPLER, "cmyk_invert", False, eval )
++        self.tic_display = Kritarc_Read( DOCKER_SAMPLER, "tic_display", False, literal_eval )
++        self.tic_invert = Kritarc_Read( DOCKER_SAMPLER, "tic_invert", False, literal_eval )
++        self.tic_value = Kritarc_Read( DOCKER_SAMPLER, "tic_value", 300, literal_eval )
++        self.cmyk_invert = Kritarc_Read( DOCKER_SAMPLER, "cmyk_invert", False, literal_eval )
+ 
+         #endregion
+         #region LUT
+@@ -276,13 +277,13 @@
+     # File Dialog
+     def Open_Directory( self, string, directory ):
+         file_dialog = QFileDialog( QWidget( self ) )
+-        file_dialog.setFileMode( QFileDialog.DirectoryOnly )
++        file_dialog.setFileMode( QFileDialog.FileMode.Directory )
+         folder_url = file_dialog.getExistingDirectory( self, string, directory )
+         folder_url = os.path.normpath( folder_url )
+         return folder_url
+     def Open_File( self, string, directory, extension ):
+         file_dialog = QFileDialog( QWidget( self ) )
+-        file_dialog.setFileMode( QFileDialog.DirectoryOnly )
++        file_dialog.setFileMode( QFileDialog.FileMode.Directory )
+         file_url = file_dialog.getOpenFileName( self, string, directory, f"File( *.{ extension } )" )[0]
+         file_url = os.path.normpath( file_url )
+         return file_url
+@@ -543,7 +544,7 @@
+         for item in self.channel_data:
+             # Variables
+             render = item["render"]
+-            draw = render.scaled( int( height * 1.2 ), int( height ), Qt.KeepAspectRatio, Qt.FastTransformation )
++            draw = render.scaled( int( height * 1.2 ), int( height ), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation )
+             dw = draw.width()
+             dh = draw.height()
+             text = item["text"]
+@@ -1379,9 +1380,9 @@
+     def eventFilter( self, source, event ):
+         # Event
+         et = event.type()
+-        modifier_all = QtCore.Qt.ShiftModifier | QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier
++        modifier_all = QtCore.Qt.KeyboardModifier.ShiftModifier | QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier
+         # Settings
+-        if ( et == QEvent.MouseButtonPress and event.modifiers() == modifier_all and source is self.layout.settings ):
++        if ( et == QEvent.Type.MouseButtonPress and event.modifiers() == modifier_all and source is self.layout.settings ):
+             self.Size_Standard()
+         return super().eventFilter( source, event )
+ 
+@@ -1406,7 +1407,7 @@
+     QtCore.qWarning( "message" )
+     QtCore.qCritical( "message" )
+ 
+-    # qimage = QImage( byte_array, width, height, QImage.Format_RGBA8888 )
++    # qimage = QImage( byte_array, width, height, QImage.Format.Format_RGBA8888 )
+     """
+ 
+     #endregion
+@@ -1415,7 +1416,7 @@
+     SIGNAL_FINISH = QtCore.pyqtSignal()
+ 
+     def run( self, source, split_method, run_variables, thread ):
+-        if thread == True:  source.samples_qthread.setPriority( QThread.HighestPriority )
++        if thread == True:  source.samples_qthread.setPriority( QThread.Priority.HighestPriority )
+         if split_method == "CHANNEL":   Run_Channel( source, *run_variables )
+         elif split_method == "RANGE":   Run_Range( source, *run_variables )
+         if thread == True:  source.samples_qthread.quit()
+@@ -1601,7 +1602,7 @@
+     # Check
+     if numbers != None and len( byte_0_m ) > 0:
+         # QPixmap
+-        qimage_format = QImage.Format_RGBA8888
++        qimage_format = QImage.Format.Format_RGBA8888
+         if length >= 1: pix_0_r = QPixmap().fromImage( QImage( bytes( byte_0_r ), dw, dh, qimage_format ) )
+         if length >= 2: pix_1_r = QPixmap().fromImage( QImage( bytes( byte_1_r ), dw, dh, qimage_format ) )
+         if length >= 3: pix_2_r = QPixmap().fromImage( QImage( bytes( byte_2_r ), dw, dh, qimage_format ) )
+@@ -1737,7 +1738,7 @@
+     # Selection Mask
+     if numbers != None and len( sel_pixels ) > 0:
+         # Preview
+-        qimage_format = QImage.Format_RGBA8888
++        qimage_format = QImage.Format.Format_RGBA8888
+         qpixmap = QPixmap().fromImage( QImage( bytes( draw_pixels ), dw, dh, qimage_format ) )
+         self.display_map.Update_Display( qpixmap )
+         # Data
+--- a/pigment_o/sampler_modulo.py
++++ b/pigment_o/sampler_modulo.py
+@@ -19,8 +19,8 @@
+ 
+ # Krita
+ from krita import *
+-# PyQt5
+-from PyQt5 import QtWidgets, QtCore, QtGui, uic
++# PyQt6
++from PyQt6 import QtWidgets, QtCore, QtGui, uic
+ # Engine
+ from .engine_calculations import *
+ 
+@@ -56,7 +56,7 @@
+         self.operation = None
+         # Display
+         self.qpixmap_display = None
+-        self.scale_method = Qt.FastTransformation
++        self.scale_method = Qt.TransformationMode.FastTransformation
+         # Interaction
+         self.operation = None
+         # Camera
+@@ -91,28 +91,28 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         self.ox = ex
+         self.oy = ey
+         self.ex = ex
+         self.ey = ey
+         self.operation = None
+         # LMB
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.LeftButton ):    self.Camera_Previous(); self.operation = "camera_move"
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.LeftButton ):  self.Camera_Reset()
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.LeftButton ):    self.Camera_Previous(); self.operation = "camera_move"
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.LeftButton ):  self.Camera_Reset()
+         # MMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.MiddleButton ):     self.Camera_Previous(); self.operation = "camera_move"
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.MiddleButton ):     self.Camera_Previous(); self.operation = "camera_move"
+         # RMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.RightButton ):      self.Context_Menu( event )
+-        if ( em == QtCore.Qt.ShiftModifier and eb == QtCore.Qt.RightButton ):   self.Camera_Previous(); self.operation = "camera_scale"
+-        if ( em == QtCore.Qt.ControlModifier and eb == QtCore.Qt.RightButton ): self.Camera_Reset()
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.RightButton ):      self.Context_Menu( event )
++        if ( em == QtCore.Qt.KeyboardModifier.ShiftModifier and eb == QtCore.Qt.MouseButton.RightButton ):   self.Camera_Previous(); self.operation = "camera_scale"
++        if ( em == QtCore.Qt.KeyboardModifier.ControlModifier and eb == QtCore.Qt.MouseButton.RightButton ): self.Camera_Reset()
+         # Update
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Event
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         self.ex = ex
+         self.ey = ey
+         # Camera
+@@ -133,7 +133,7 @@
+         qmenu = QMenu( self )
+         action_mask = qmenu.addAction( "Insert" )
+         action_clean = qmenu.addAction( "Clean" )
+-        action = qmenu.exec_( self.mapToGlobal( event.pos() ) )
++        action = qmenu.exec( self.mapToGlobal( event.position().toPoint() ) )
+         if action == action_mask:
+             self.SIGNAL_INSERT.emit()
+         if action == action_clean:
+@@ -158,14 +158,14 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+         # Background Hover
+-        painter.setPen( QtCore.Qt.NoPen )
++        painter.setPen( QtCore.Qt.PenStyle.NoPen )
+         if self.background == True:
+             painter.setBrush( QBrush( self.color_red ) )
+             painter.drawRect( 0, 0, self.ww, self.hh )
+         # Mask
+-        painter.setClipRect( QRect( 0, 0, self.ww, self.hh ), Qt.ReplaceClip )
++        painter.setClipRect( QRect( 0, 0, self.ww, self.hh ), Qt.ClipOperation.ReplaceClip )
+         # Render Image
+         qpixmap = self.qpixmap_display
+         render = True
+@@ -178,11 +178,11 @@
+     def Draw_Render( self, qpixmap ):
+         # QPixmap
+         if self.display == False:
+-            draw = qpixmap.scaled( int( self.ww * self.cz ), int( self.hh * self.cz ), Qt.KeepAspectRatio, self.scale_method )
++            draw = qpixmap.scaled( int( self.ww * self.cz ), int( self.hh * self.cz ), Qt.AspectRatioMode.KeepAspectRatio, self.scale_method )
+         else:
+             ww = qpixmap.width()
+             hh = qpixmap.height()
+-            draw = qpixmap.scaled( int( ww * self.cz ), int( hh * self.cz ), Qt.KeepAspectRatio, self.scale_method )
++            draw = qpixmap.scaled( int( ww * self.cz ), int( hh * self.cz ), Qt.AspectRatioMode.KeepAspectRatio, self.scale_method )
+         self.bw = draw.width()
+         self.bh = draw.height()
+         # Variables
+@@ -272,21 +272,21 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         self.ex = ex
+         self.ey = ey
+         self.operation = None
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             self.operation = "channel_select"
+             self.Channel_Select( ex, ey )
+         # Update
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Event
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         self.ex = ex
+         self.ey = ey
+         # Operations
+@@ -332,7 +332,7 @@
+     def paintEvent( self, event ):
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+         # Paint Images
+         if self.channel_map != None:
+             for i in range( 0, len( self.channel_map ) ):
+@@ -353,15 +353,15 @@
+                     # Bounding Box
+                     box = QRect( int( px ), int( py ), int( width ), int( height ) )
+                     # Highlight
+-                    painter.setPen( QtCore.Qt.NoPen )
++                    painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                     painter.setBrush( QBrush( self.c_dark ) )
+                     painter.drawRect( box )
+                     # String
+-                    painter.setBrush( QtCore.Qt.NoBrush )
+-                    painter.setPen( QPen( self.c_lite, 1, Qt.SolidLine ) )
++                    painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
++                    painter.setPen( QPen( self.c_lite, 1, Qt.PenStyle.SolidLine ) )
+                     qfont = QFont( "Consolas", 10 )
+                     painter.setFont( qfont )
+-                    painter.drawText( box, Qt.AlignCenter, text )
++                    painter.drawText( box, Qt.AlignmentFlag.AlignCenter, text )
+ 
+ class Channel_Slider( QWidget ):
+     SIGNAL_PA = QtCore.pyqtSignal( float )
+@@ -394,7 +394,7 @@
+         self.ex_pd = 0.7
+         self.delta_ab_n = abs( self.ex_pa - self.ex_pb )
+         self.delta_cd_n = abs( self.ex_pd - self.ex_pc )
+-        self.mod_3 = QtCore.Qt.ShiftModifier | QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier
++        self.mod_3 = QtCore.Qt.KeyboardModifier.ShiftModifier | QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier
+         # State
+         self.state_press = False
+         # Slider
+@@ -436,24 +436,24 @@
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # LMB
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):
+             self.slider_node = self.Slider_Node( ex, ey )
+             self.Channel_Move( ex, ey )
+-        if ( em == self.mod_3 and eb == QtCore.Qt.LeftButton ):             self.Channel_Reset()
++        if ( em == self.mod_3 and eb == QtCore.Qt.MouseButton.LeftButton ):             self.Channel_Reset()
+         # Update
+         self.update()
+     def mouseMoveEvent( self, event ):
+         # Event
+         em = event.modifiers()
+         eb = event.buttons()
+-        ex = event.x()
+-        ey = event.y()
++        ex = event.position().toPoint().x()
++        ey = event.position().toPoint().y()
+         # Operations
+-        if ( em == QtCore.Qt.NoModifier and eb == QtCore.Qt.LeftButton ):   self.Channel_Move( ex, ey )
+-        if ( em == self.mod_3 and eb == QtCore.Qt.LeftButton ):             self.Channel_Reset()
++        if ( em == QtCore.Qt.KeyboardModifier.NoModifier and eb == QtCore.Qt.MouseButton.LeftButton ):   self.Channel_Move( ex, ey )
++        if ( em == self.mod_3 and eb == QtCore.Qt.MouseButton.LeftButton ):             self.Channel_Reset()
+         # Update
+         self.update()
+     def mouseReleaseEvent( self, event ):
+@@ -767,12 +767,12 @@
+ 
+         # Painter
+         painter = QPainter( self )
+-        painter.setRenderHint( QtGui.QPainter.Antialiasing, True )
++        painter.setRenderHint( QtGui.QPainter.RenderHint.Antialiasing, True )
+ 
+         # Channels
+         if self.slider_gradient != None:
+-            painter.setPen( QPen( self.c_lite, line_size, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin ) )
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setPen( QPen( self.c_lite, line_size, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin ) )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+ 
+             # Gradient
+             grad = QLinearGradient( px, py, dw, dh )
+@@ -785,7 +785,7 @@
+                 color = QColor( r, g, b, k )
+                 grad.setColorAt( loc, color )
+             painter.setBrush( QBrush( grad ) )
+-            painter.setPen( QtCore.Qt.NoPen )
++            painter.setPen( QtCore.Qt.PenStyle.NoPen )
+             square = QPolygon( [
+                 QPoint( int( px ),  int( py ) ),
+                 QPoint( int( dw ), int( py ) ),
+@@ -798,7 +798,7 @@
+             ht = 6
+             hb = self.hh - ht
+             # Triangles
+-            painter.setBrush( QtCore.Qt.NoBrush )
++            painter.setBrush( QtCore.Qt.BrushStyle.NoBrush )
+             if self.slider_mode == "LINEAR":
+                 tl = None
+                 tn = QPolygon( [
+@@ -931,11 +931,11 @@
+                         QPoint( ex_pd_r, hb ),
+                         QPoint( ex_pc_n, hb ),
+                         ] )
+-            painter.setPen( QPen( self.c_black, line_back, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
++            painter.setPen( QPen( self.c_black, line_back, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
+             if tl != None:  painter.drawPolygon( tl )
+             if tn != None:  painter.drawPolygon( tn )
+             if tr != None:  painter.drawPolygon( tr )
+-            painter.setPen( QPen( self.c_white, line_size, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin ) )
++            painter.setPen( QPen( self.c_white, line_size, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin ) )
+             if tl != None:  painter.drawPolygon( tl )
+             if tn != None:  painter.drawPolygon( tn )
+             if tr != None:  painter.drawPolygon( tr )
+@@ -952,7 +952,7 @@
+                 top2 = 1
+                 bot2 = self.hh - 1
+                 # Black Square
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 painter.setBrush( self.brush_black )
+                 black = QPolygon( [
+                     QPoint( int( bl ), int( top1 ) ),
+@@ -962,7 +962,7 @@
+                     ] )
+                 painter.drawPolygon( black )
+                 # White Square
+-                painter.setPen( QtCore.Qt.NoPen )
++                painter.setPen( QtCore.Qt.PenStyle.NoPen )
+                 painter.setBrush( self.brush_white )
+                 square = QPolygon( [
+                     QPoint( int( wl ), int( top2 ) ),

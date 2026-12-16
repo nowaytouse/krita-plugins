@@ -1,0 +1,574 @@
+--- a/blender_layer2/__init__.py
++++ b/blender_layer2/__init__.py
+@@ -1,4 +1,4 @@
+ from krita import DockWidgetFactory, DockWidgetFactoryBase
+ from .blenderLayer import BlenderLayer
+ 
+-Krita.instance().addDockWidgetFactory(DockWidgetFactory('blender_layer2', DockWidgetFactoryBase.DockRight, BlenderLayer))
+\ No newline at end of file
++Krita.instance().addDockWidgetFactory(DockWidgetFactory('blender_layer2', getattr(DockWidgetFactoryBase, "DockPosition", DockWidgetFactoryBase).DockRight, BlenderLayer))
+\ No newline at end of file
+--- a/blender_layer2/blenderLayer.py
++++ b/blender_layer2/blenderLayer.py
+@@ -1,23 +1,75 @@
+ import sys, math, threading, os
+ from krita import *
+ 
+-from PyQt5.QtCore import Qt, QThreadPool, QPoint
+ from os import path
+ from functools import partial
+ from types import SimpleNamespace
+-from PyQt5.QtWidgets import (
+-    QPushButton,
+-    QStatusBar,
+-    QLabel,
+-    QLineEdit,
+-    QHBoxLayout,
+-    QVBoxLayout,
+-    QGroupBox,
+-    QWidget,
+-    QSpinBox,
+-    QFrame,
+-    QScrollArea
+-)
++
++# PyQt5/PyQt6 Compatibility Shim
++try:
++    from PyQt5.QtCore import Qt, QThreadPool, QPoint
++    from PyQt5.QtWidgets import (
++        QPushButton,
++        QStatusBar,
++        QLabel,
++        QLineEdit,
++        QHBoxLayout,
++        QVBoxLayout,
++        QGroupBox,
++        QWidget,
++        QSpinBox,
++        QFrame,
++        QScrollArea
++    )
++except ImportError:
++    from PyQt6.QtCore import QThreadPool, QPoint
++    from PyQt6.QtWidgets import (
++        QPushButton,
++        QStatusBar,
++        QLabel,
++        QLineEdit,
++        QHBoxLayout,
++        QVBoxLayout,
++        QGroupBox,
++        QWidget,
++        QSpinBox,
++        QFrame,
++        QScrollArea,
++        QMenu,
++        QDialog
++    )
++    from PyQt6.QtOpenGLWidgets import QOpenGLWidget
++    import PyQt6.QtCore
++    class QtShim:
++        def __init__(self, original_qt):
++            self._qt = original_qt
++        def __getattr__(self, name):
++            try:
++                return getattr(self._qt, name)
++            except AttributeError:
++                pass
++            for attr_name in dir(self._qt):
++                attr = getattr(self._qt, attr_name)
++                if isinstance(attr, type):
++                    try:
++                        return getattr(attr, name)
++                    except AttributeError:
++                        continue
++            raise AttributeError(f"QtShim: {name} not found")
++    Qt = QtShim(PyQt6.QtCore.Qt)
++    class QtCoreShim:
++        def __init__(self, original):
++            self._original = original
++            self.Qt = Qt
++        def __getattr__(self, name):
++            return getattr(self._original, name)
++    QtCore = QtCoreShim(PyQt6.QtCore)
++    
++    # QMenu/QDialog exec_ compatibility patch
++    if not hasattr(QMenu, "exec_"):
++        QMenu.exec_ = QMenu.exec
++    if not hasattr(QDialog, "exec_"):
++        QDialog.exec_ = QDialog.exec
+ from .navigateWidget import NavigateWidget
+ from .blenderLayerServer import BlenderLayerServer, BlenderRunnable
+ 
+@@ -61,8 +113,8 @@
+         scroll = QScrollArea()
+         scroll.setWidget(scrollContainer)
+         scroll.setWidgetResizable(True)
+-        scroll.setFrameShape(QFrame.NoFrame)
+-        scroll.setFrameShadow(QFrame.Plain)
++        scroll.setFrameShape(getattr(QFrame, "Shape", QFrame).NoFrame)
++        scroll.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Plain)
+         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+ 
+         updateProgress = QProgressBar()
+@@ -137,8 +189,8 @@
+         renderOverrideVBoxLayout.addWidget(renderTemporaryCheck)
+ 
+         line0 = QFrame()
+-        line0.setFrameShape(QFrame.HLine)
+-        line0.setFrameShadow(QFrame.Sunken)
++        line0.setFrameShape(getattr(QFrame, "Shape", QFrame).HLine)
++        line0.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Sunken)
+         
+         renderHBoxLayout = QHBoxLayout()
+         renderButton = QPushButton(i18n("Render"))
+@@ -236,8 +288,8 @@
+         cursorCheck.setToolTip(i18n("Shows the approximate location of Krita's cursor on the model in Blender"))
+ 
+         lineUV = QFrame()
+-        lineUV.setFrameShape(QFrame.HLine)
+-        lineUV.setFrameShadow(QFrame.Sunken)
++        lineUV.setFrameShape(getattr(QFrame, "Shape", QFrame).HLine)
++        lineUV.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Sunken)
+         
+         uvLayoutButton = QPushButton(i18n("Import UV layout"))
+ 
+@@ -287,8 +339,8 @@
+         lensZoomCheck.setToolTip(i18n("Adjust camera zoom such that when changing the focal length\nan object in the center approximately stays the same size"))
+ 
+         line1 = QFrame()
+-        line1.setFrameShape(QFrame.HLine)
+-        line1.setFrameShadow(QFrame.Sunken)
++        line1.setFrameShape(getattr(QFrame, "Shape", QFrame).HLine)
++        line1.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Sunken)
+     
+         cyclesWarning = QLabel('<i>'+i18n("Cycles is only supported in render result mode") + '</i>')
+         cyclesWarning.setWordWrap(True)
+@@ -315,8 +367,8 @@
+         manualWarning.hide()
+         
+         line2 = QFrame()
+-        line2.setFrameShape(QFrame.HLine)
+-        line2.setFrameShadow(QFrame.Sunken)
++        line2.setFrameShape(getattr(QFrame, "Shape", QFrame).HLine)
++        line2.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Sunken)
+              
+         createCameraButton = QPushButton(i18n("Create Camera"))
+         createCameraButton.setToolTip(i18n("Create a new Blender camera from the current view"))
+@@ -394,8 +446,8 @@
+         updateForm.addRow(updateResLabel, updateResComboBox)
+ 
+         line3 = QFrame()
+-        line3.setFrameShape(QFrame.HLine)
+-        line3.setFrameShadow(QFrame.Sunken)
++        line3.setFrameShape(getattr(QFrame, "Shape", QFrame).HLine)
++        line3.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Sunken)
+         
+         updateButtonsHBoxLayout = QHBoxLayout()
+         updateButton = QPushButton(i18n("Update"))  
+@@ -469,8 +521,8 @@
+         libraryHBoxLayout.addWidget(libraryAppendButton)
+ 
+         line4 = QFrame()
+-        line4.setFrameShape(QFrame.HLine)
+-        line4.setFrameShadow(QFrame.Sunken)
++        line4.setFrameShape(getattr(QFrame, "Shape", QFrame).HLine)
++        line4.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Sunken)
+         
+         poseLabel = QLabel(i18n("Apply to:"))
+         
+@@ -480,14 +532,14 @@
+         poseComboBox.setToolTip(i18n("The armature which the pose will be applied to"))
+ 
+         poseList = QListWidget()
+-        poseList.setFlow(QListWidget.LeftToRight)
+-        poseList.setHorizontalScrollMode(QListWidget.ScrollPerPixel)
++        poseList.setFlow(getattr(QListWidget, "Flow", QListWidget).LeftToRight)
++        poseList.setHorizontalScrollMode(getattr(QListWidget, "ScrollMode", QListWidget).ScrollPerPixel)
+         poseList.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+         poseList.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+         poseList.setMinimumHeight(190)
+         poseList.setMaximumHeight(190)
+         poseList.setSpacing(0)
+-        poseList.setSelectionMode(QAbstractItemView.NoSelection)
++        poseList.setSelectionMode(getattr(QAbstractItemView, "SelectionMode", QAbstractItemView).NoSelection)
+         poseList.setToolTip(i18n("Pose library assets.\nDouble click to apply"))
+ 
+         libraryFormLayout.addRow(i18n("Add to scene:"), libraryHBoxLayout)
+@@ -666,21 +718,21 @@
+         self.uiContainer.setEnabled(canvas != None and instance.activeDocument() != None and instance.activeDocument().rootNode() != None)
+           
+     def eventFilter(self, source, event):
+-        if event.type() == QEvent.MouseButtonPress and event.buttons() == Qt.MidButton and (event.modifiers() & Qt.AltModifier) == Qt.AltModifier and self.settings.navigateAlt and self.navigate and self.navigate.isEnabled() and (self.settings.viewMode < 3 or  self.settings.viewMode == 5):
++        if event.type() == getattr(QEvent, "Type", QEvent).MouseButtonPress and event.buttons() == Qt.MiddleButton and (event.modifiers() & Qt.AltModifier) == Qt.AltModifier and self.settings.navigateAlt and self.navigate and self.navigate.isEnabled() and (self.settings.viewMode < 3 or  self.settings.viewMode == 5):
+             self.navigate.mousePressEvent(event, True)
+             return True
+-        elif event.type() == QEvent.MouseMove and event.buttons() == Qt.MidButton and (event.modifiers() & Qt.AltModifier) == Qt.AltModifier and self.settings.navigateAlt and self.navigate and self.navigate.isEnabled() and (self.settings.viewMode < 3 or  self.settings.viewMode == 5):
++        elif event.type() == getattr(QEvent, "Type", QEvent).MouseMove and event.buttons() == Qt.MiddleButton and (event.modifiers() & Qt.AltModifier) == Qt.AltModifier and self.settings.navigateAlt and self.navigate and self.navigate.isEnabled() and (self.settings.viewMode < 3 or  self.settings.viewMode == 5):
+             self.navigate.mouseMoveEvent(event)
+             return True
+-        elif event.type() == QEvent.Wheel and (event.modifiers() & Qt.AltModifier) == Qt.AltModifier and self.settings.navigateAlt and self.navigate and self.navigate.isEnabled() and (self.settings.viewMode < 3 or  self.settings.viewMode == 5):
++        elif event.type() == getattr(QEvent, "Type", QEvent).Wheel and (event.modifiers() & Qt.AltModifier) == Qt.AltModifier and self.settings.navigateAlt and self.navigate and self.navigate.isEnabled() and (self.settings.viewMode < 3 or  self.settings.viewMode == 5):
+             self.navigate.wheelEvent(event)
+             return True
+-        elif event.type() == QEvent.Drop and self.uiContainer.isEnabled() and event.mimeData().hasUrls() and any(u.toLocalFile().endswith('.blend') for u in event.mimeData().urls()):
++        elif event.type() == getattr(QEvent, "Type", QEvent).Drop and self.uiContainer.isEnabled() and event.mimeData().hasUrls() and any(u.toLocalFile().endswith('.blend') for u in event.mimeData().urls()):
+             self.dropEvent(event)
+             return True
+-        elif type(source) == QMainWindow and event.type() == QEvent.WindowActivate and (self.settings.updateMode == 1 or self.settings.updateMode == 2) and self.server and self.server.running:
++        elif type(source) == QMainWindow and event.type() == getattr(QEvent, "Type", QEvent).WindowActivate and (self.settings.updateMode == 1 or self.settings.updateMode == 2) and self.server and self.server.running:
+             self.server.sendMessage(('requestFrame', True))
+-        elif (event.type() == QEvent.ContextMenu and source is self.poseList):
++        elif (event.type() == getattr(QEvent, "Type", QEvent).ContextMenu and source is self.poseList):
+             menu = QtWidgets.QMenu()
+             menu.addAction(i18n("Apply Pose"))
+             flipped = menu.addAction(i18n("Apply Flipped"))
+@@ -689,8 +741,8 @@
+                 item = source.itemAt(event.pos())
+                 self.applyPose(item, action == flipped)
+             return True
+-        elif type(source) == QOpenGLWidget and (event.type() == QEvent.MouseMove or event.type() == QEvent.Leave) and self.server and self.server.running and instance.activeDocument() == self.activeDocument and self.settings.viewMode == 4 and self.settings.uvCursor:
+-            if event.type() == QEvent.MouseMove:
++        elif type(source) == QOpenGLWidget and (event.type() == getattr(QEvent, "Type", QEvent).MouseMove or event.type() == getattr(QEvent, "Type", QEvent).Leave) and self.server and self.server.running and instance.activeDocument() == self.activeDocument and self.settings.viewMode == 4 and self.settings.uvCursor:
++            if event.type() == getattr(QEvent, "Type", QEvent).MouseMove:
+                 w = instance.activeWindow()
+                 v = w.activeView()
+                 c = v.canvas()
+@@ -715,13 +767,13 @@
+             else:
+                 self.server.sendMessage(('cursor', -1, -1, -1, -1))
+ 
+-        elif self.settings.viewMode == 5 and self.server and self.server.running and (event.type() == QEvent.Shortcut and event.key() == QKeySequence.Undo):
++        elif self.settings.viewMode == 5 and self.server and self.server.running and (event.type() == getattr(QEvent, "Type", QEvent).Shortcut and event.key() == getattr(QKeySequence, "StandardKey", QKeySequence).Undo):
+             self.server.sendMessage(('undo', True))
+             return True
+-        elif self.settings.viewMode == 5 and self.server and self.server.running and (event.type() == QEvent.Shortcut and event.key() == QKeySequence.Redo):
++        elif self.settings.viewMode == 5 and self.server and self.server.running and (event.type() == getattr(QEvent, "Type", QEvent).Shortcut and event.key() == getattr(QKeySequence, "StandardKey", QKeySequence).Redo):
+             self.server.sendMessage(('redo', True))
+             return True
+-        elif type(source) == QOpenGLWidget and (event.type() == QEvent.MouseButtonPress and event.buttons() == Qt.LeftButton or event.type() == QEvent.ShortcutOverride) and self.server and self.server.running:
++        elif type(source) == QOpenGLWidget and (event.type() == getattr(QEvent, "Type", QEvent).MouseButtonPress and event.buttons() == Qt.LeftButton or event.type() == getattr(QEvent, "Type", QEvent).ShortcutOverride) and self.server and self.server.running:
+             if self.settings.viewMode == 4:
+                 self.server.requestTextureDelayed(1)
+             elif self.settings.viewMode == 5:
+@@ -761,7 +813,7 @@
+         dialog.setWindowTitle(i18n("Blender Layer Settings"))
+         buttonBox = QDialogButtonBox()
+         buttonBox.setOrientation(QtCore.Qt.Horizontal)
+-        buttonBox.setStandardButtons(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
++        buttonBox.setStandardButtons(getattr(QDialogButtonBox, "StandardButton", QDialogButtonBox).Ok | getattr(QDialogButtonBox, "StandardButton", QDialogButtonBox).Cancel)
+         buttonBox.accepted.connect(dialog.accept)
+         buttonBox.rejected.connect(dialog.reject)
+         
+@@ -771,8 +823,8 @@
+         blenderPathInput.setToolTip(i18n("Path to the Blender executable"))
+ 
+         def browseBlenderPath():
+-            dialog = QFileDialog(self, i18n("Open Blender executable"), self.settings.blenderPath if os.path.isfile(self.settings.blenderPath) else QStandardPaths.writableLocation(QStandardPaths.ApplicationsLocation))   
+-            if dialog.exec_() == QDialog.Accepted:
++            dialog = QFileDialog(self, i18n("Open Blender executable"), self.settings.blenderPath if os.path.isfile(self.settings.blenderPath) else QStandardPaths.writableLocation(getattr(QStandardPaths, "StandardLocation", QStandardPaths).ApplicationsLocation))   
++            if dialog.exec_() == getattr(QDialog, "DialogCode", QDialog).Accepted:
+                 self.settings.blenderPath = dialog.selectedUrls()[0].toLocalFile()   
+             blenderPathInput.setText(self.settings.blenderPath)
+             
+@@ -840,16 +892,16 @@
+         form.addRow(navigateAltCheckBox)
+ 
+         line = QFrame()
+-        line.setFrameShape(QFrame.HLine)
+-        line.setFrameShadow(QFrame.Sunken)
++        line.setFrameShape(getattr(QFrame, "Shape", QFrame).HLine)
++        line.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Sunken)
+         
+         libraryGroupBox = QGroupBox(i18n("Library"))
+         
+         libraryTable = QTableWidget(len(self.settings.library), 3)
+         libraryTable.setHorizontalHeaderLabels([i18n("Name"), i18n("Path to .blend File"), i18n("Objects to append")])
+-        libraryTable.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
++        libraryTable.horizontalHeader().setSectionResizeMode(getattr(QHeaderView, "ResizeMode", QHeaderView).Stretch)
+         libraryTable.verticalHeader().setVisible(False)
+-        libraryTable.setSelectionMode(QAbstractItemView.NoSelection)
++        libraryTable.setSelectionMode(getattr(QAbstractItemView, "SelectionMode", QAbstractItemView).NoSelection)
+         libraryTable.setMinimumHeight(190)
+         
+         row = 0
+@@ -863,8 +915,8 @@
+             row = libraryTable.rowCount() if libraryTable.currentRow() < 0 else libraryTable.currentRow()
+             lastItem = libraryTable.item(row, 0)
+             lastPath = lastItem.text() if lastItem else ''
+-            dialog = QFileDialog(self, i18n("Open .blend file"), lastPath if os.path.isfile(lastPath) else QStandardPaths.writableLocation(QStandardPaths.PicturesLocation))   
+-            if dialog.exec_() == QDialog.Accepted:
++            dialog = QFileDialog(self, i18n("Open .blend file"), lastPath if os.path.isfile(lastPath) else QStandardPaths.writableLocation(getattr(QStandardPaths, "StandardLocation", QStandardPaths).PicturesLocation))   
++            if dialog.exec_() == getattr(QDialog, "DialogCode", QDialog).Accepted:
+                 row = libraryTable.rowCount() if libraryTable.currentRow() < 0 else libraryTable.currentRow() + 1
+                 for file in dialog.selectedUrls():
+                     file = file.toLocalFile()                  
+@@ -1027,8 +1079,8 @@
+         scroll.setWidget(scrollContainer)
+         scroll.setWidgetResizable(True)
+         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+-        scroll.setFrameShape(QFrame.NoFrame)
+-        scroll.setFrameShadow(QFrame.Plain)
++        scroll.setFrameShape(getattr(QFrame, "Shape", QFrame).NoFrame)
++        scroll.setFrameShadow(getattr(QFrame, "Shadow", QFrame).Plain)
+         scroll.setMinimumWidth(scrollContainer.minimumSizeHint().width() + scroll.verticalScrollBar().minimumSizeHint().width() + 22)
+ 
+         dialogVbox = QVBoxLayout(dialog)
+@@ -1036,7 +1088,7 @@
+         dialogVbox.addWidget(buttonBox)
+         dialog.show()
+         dialog.activateWindow()
+-        if dialog.exec_() == QDialog.Accepted:
++        if dialog.exec_() == getattr(QDialog, "DialogCode", QDialog).Accepted:
+             lib = []
+             for row in range(0, libraryTable.rowCount()):
+                 name = libraryTable.item(row, 0).text()
+@@ -1075,20 +1127,20 @@
+                 if p and os.path.isfile(p):
+                     self.settings.blenderPath = p
+                     
+-                elif os.path.isdir('C:\Program Files\Blender Foundation'):
+-                    versions = sorted(os.listdir('C:\Program Files\Blender Foundation'), reverse=True)
++                elif os.path.isdir(r'C:\Program Files\Blender Foundation'):
++                    versions = sorted(os.listdir(r'C:\Program Files\Blender Foundation'), reverse=True)
+                     for ver in versions:
+-                        p = os.path.join('C:\Program Files\Blender Foundation', ver, 'blender.exe')
++                        p = os.path.join(r'C:\Program Files\Blender Foundation', ver, 'blender.exe')
+                         if os.path.isfile(p):
+                             self.settings.blenderPath = p
+                             break
+-            except e:
++            except OSError as e:
+                 print(e)
+                 
+             if not self.settings.blenderPath:
+                 if dialog:
+-                    dialog = QFileDialog(self, i18n("Open blender executable"), QStandardPaths.writableLocation(QStandardPaths.ApplicationsLocation))
+-                    if dialog.exec_() == QDialog.Accepted:
++                    dialog = QFileDialog(self, i18n("Open blender executable"), QStandardPaths.writableLocation(getattr(QStandardPaths, "StandardLocation", QStandardPaths).ApplicationsLocation))
++                    if dialog.exec_() == getattr(QDialog, "DialogCode", QDialog).Accepted:
+                         self.settings.blenderPath = dialog.selectedUrls()[0].toLocalFile()   
+                         self.writeSettings()
+             else:
+@@ -1300,7 +1352,7 @@
+             print("Received unrecognized message type from Blender: ", type)  
+             
+     def createAssistants(self):
+-        (fileName, mime) = QFileDialog.getSaveFileName(self, i18n("Save File"), os.path.join(QStandardPaths.writableLocation(QStandardPaths.PicturesLocation), 'blenderlayer.paintingassistant'), i18n("Krita Assistant (*.paintingassistant)"))
++        (fileName, mime) = QFileDialog.getSaveFileName(self, i18n("Save File"), os.path.join(QStandardPaths.writableLocation(getattr(QStandardPaths, "StandardLocation", QStandardPaths).PicturesLocation), 'blenderlayer.paintingassistant'), i18n("Krita Assistant (*.paintingassistant)"))
+         if fileName:
+             instance.action('KisAssistantTool').trigger()
+             d = self.activeDocument if self.activeDocument else instance.activeDocument()
+@@ -1416,7 +1468,7 @@
+         os.remove(msg[1])
+          
+     def requestCreateCamera(self):
+-        name, ok = QInputDialog.getText(self, i18n("New Camera"), i18n("Name"), QLineEdit.Normal, self.settings.layerName)
++        name, ok = QInputDialog.getText(self, i18n("New Camera"), i18n("Name"), getattr(QLineEdit, "EchoMode", QLineEdit).Normal, self.settings.layerName)
+     
+         if ok:
+             self.server.sendMessage(('createCamera', name))
+@@ -1449,7 +1501,7 @@
+             image = QLabel()
+             image.setAlignment(Qt.AlignCenter)
+             if pixels:
+-                image.setPixmap(QPixmap.fromImage(QImage(pixels, 128, 128, QImage.Format_RGBA8888)))
++                image.setPixmap(QPixmap.fromImage(QImage(pixels, 128, 128, getattr(QImage, "Format", QImage).Format_RGBA8888)))
+                 image.setMinimumWidth(128)
+             else:
+                 icon = instance.icon('folder-pictures')
+@@ -1474,7 +1526,7 @@
+             try:
+                 i = self.settings.poseLib.index(name)
+                 widget = self.poseList.itemWidget(self.poseList.item(i)).layout().itemAt(1).widget()
+-                widget.setPixmap(QPixmap.fromImage(QImage(pixels, 128, 128, QImage.Format_RGBA8888)))          
++                widget.setPixmap(QPixmap.fromImage(QImage(pixels, 128, 128, getattr(QImage, "Format", QImage).Format_RGBA8888)))          
+             except ValueError as e:
+                 print(e)
+             
+@@ -1547,7 +1599,7 @@
+         dialog.setWindowTitle(i18n("Render Animation") if render else i18n("Update Animation"))
+         buttonBox = QDialogButtonBox()
+         buttonBox.setOrientation(QtCore.Qt.Horizontal)
+-        buttonBox.setStandardButtons(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
++        buttonBox.setStandardButtons(getattr(QDialogButtonBox, "StandardButton", QDialogButtonBox).Ok | getattr(QDialogButtonBox, "StandardButton", QDialogButtonBox).Cancel)
+         buttonBox.accepted.connect(dialog.accept)
+         buttonBox.rejected.connect(dialog.reject)
+         
+@@ -1593,10 +1645,10 @@
+         vbox.addWidget(overrideKritaCheck)
+         vbox.addStretch(1)
+         vbox.addWidget(buttonBox)
+-        vbox.setSizeConstraint(QLayout.SetFixedSize)
++        vbox.setSizeConstraint(getattr(QLayout, "SizeConstraint", QLayout).SetFixedSize)
+         dialog.show()
+         dialog.activateWindow()
+-        if dialog.exec_() == QDialog.Accepted:
++        if dialog.exec_() == getattr(QDialog, "DialogCode", QDialog).Accepted:
+             self.update.setCurrentIndex(2)
+             if render:
+                 self.server.sendMessage(('renderAnimation', self.renderOverride.isChecked(), self.renderTemporary.isChecked(), self.renderOverridePath.isChecked(), self.settings.renderPath, self.renderOverrideRes.isChecked(), self.renderTransparency.isChecked(),
+@@ -1744,7 +1796,7 @@
+             if k in self.settings.documentTextureMap:
+                 self.settings.documentTextureMap.pop(k)
+         elif index == 1:
+-            name, ok = QInputDialog.getText(self, i18n("New Texture"), i18n("Name"), QLineEdit.Normal, self.settings.layerName)
++            name, ok = QInputDialog.getText(self, i18n("New Texture"), i18n("Name"), getattr(QLineEdit, "EchoMode", QLineEdit).Normal, self.settings.layerName)
+ 		
+             if ok:
+                 self.server.sendMessage(('newTexture', name, d.width(), d.height(), True, False, d.fileName()))
+--- a/blender_layer2/blenderLayerServer.py
++++ b/blender_layer2/blenderLayerServer.py
+@@ -1,7 +1,11 @@
+ import subprocess, time, socket, sys, math, struct, pickle, errno  
+ from multiprocessing import shared_memory, SimpleQueue
+-from PyQt5.QtCore import QRunnable, QObject, pyqtSignal, QByteArray
+-from PyQt5.QtGui import QImage
++try:
++    from PyQt5.QtCore import QRunnable, QObject, pyqtSignal, QByteArray
++    from PyQt5.QtGui import QImage
++except ImportError:
++    from PyQt6.QtCore import QRunnable, QObject, pyqtSignal, QByteArray
++    from PyQt6.QtGui import QImage
+ 
+ def sendObj(conn, obj):
+     msg = pickle.dumps(obj, pickle.HIGHEST_PROTOCOL)
+@@ -215,9 +219,9 @@
+                                             elif msg[0] == 'updateFromFile' or msg[0] == 'updateFrameFromFile':
+                                                 frame = QImage(msg[3])
+                                                 if format == 'RGBA8':
+-                                                    frame = frame.convertToFormat(QImage.Format_RGBA8888)
++                                                    frame = frame.convertToFormat(getattr(QImage, "Format", QImage).Format_RGBA8888)
+                                                 elif format == 'RGBA16':
+-                                                    frame = frame.convertToFormat(QImage.Format_RGBA64)
++                                                    frame = frame.convertToFormat(getattr(QImage, "Format", QImage).Format_RGBA64)
+                                                 elif format == 'RGBA16F':
+                                                     #frame = frame.convertToFormat(QImage.Format_RGBA16FPx4)
+                                                     self.signals.error.emit(i18n("Warning: Float format conversion not supported"))
+@@ -240,7 +244,7 @@
+                                                         if x > 0 or y > 0 or w < d.width() or h < d.height():
+                                                             l.setPixelData(QByteArray(bytes(d.width() * d.height() * bytesPerPixel)), 0, 0, d.width(), d.height())
+ 
+-                                                    l.setPixelData(QByteArray.fromRawData(bits.asarray(frame.sizeInBytes())), x, y, w, h)
++                                                    l.setPixelData(QByteArray(bits.asstring(frame.sizeInBytes())), x, y, w, h)
+                                                     d.refreshProjection()
+                                                 else:
+                                                     self.signals.error.emit(i18n("Warning: Failed to open a rendered frame"))
+--- a/blender_layer2/navigateWidget.py
++++ b/blender_layer2/navigateWidget.py
+@@ -1,11 +1,31 @@
+-from PyQt5.QtCore import QRunnable, Qt, pyqtSignal, QSize, QPointF, QRectF
+-from PyQt5.QtGui import QPainter, QBrush, QColor, QIcon, QPalette, QCursor
+ import sys, math
+-from PyQt5.QtWidgets import (
+-    QWidget,
+-    QSizePolicy,
+-    QApplication
+-)
++# PyQt5/PyQt6 Compatibility Shim
++try:
++    from PyQt5.QtCore import QRunnable, Qt, pyqtSignal, QSize, QPointF, QRectF
++    from PyQt5.QtGui import QPainter, QBrush, QColor, QIcon, QPalette, QCursor
++    from PyQt5.QtWidgets import QWidget, QSizePolicy, QApplication
++except ImportError:
++    from PyQt6.QtCore import QRunnable, pyqtSignal, QSize, QPointF, QRectF
++    from PyQt6.QtGui import QPainter, QBrush, QColor, QIcon, QPalette, QCursor
++    from PyQt6.QtWidgets import QWidget, QSizePolicy, QApplication
++    import PyQt6.QtCore
++    class QtShim:
++        def __init__(self, original_qt):
++            self._qt = original_qt
++        def __getattr__(self, name):
++            try:
++                return getattr(self._qt, name)
++            except AttributeError:
++                pass
++            for attr_name in dir(self._qt):
++                attr = getattr(self._qt, attr_name)
++                if isinstance(attr, type):
++                    try:
++                        return getattr(attr, name)
++                    except AttributeError:
++                        continue
++            raise AttributeError(f"QtShim: {name} not found")
++    Qt = QtShim(PyQt6.QtCore.Qt)
+ 
+ class Axis():
+     def __init__(self, x, y, z, color, name):
+@@ -27,8 +47,8 @@
+         super().__init__(*args, **kwargs)
+ 
+         self.setSizePolicy(
+-            QSizePolicy.Expanding,
+-            QSizePolicy.Fixed
++            getattr(QSizePolicy, "Policy", QSizePolicy).Expanding,
++            getattr(QSizePolicy, "Policy", QSizePolicy).Fixed
+         )
+         self.setMouseTracking(True)
+         self.highlight = 0
+@@ -54,7 +74,7 @@
+         
+     def mousePressEvent(self, event, fullscreenMode = False):
+         self.fullscreenMode = fullscreenMode
+-        if event.buttons() == Qt.LeftButton or event.buttons() == Qt.MidButton:
++        if event.buttons() == Qt.LeftButton or event.buttons() == Qt.MiddleButton:
+             event.accept()
+             self.highlight = self.getHighlight(event.pos())
+             if self.highlight < 2:
+@@ -90,7 +110,7 @@
+         
+     def mouseMoveEvent(self, event):
+         highlight = self.getHighlight(event.pos())
+-        if event.buttons() == Qt.LeftButton or event.buttons() == Qt.MidButton or event.buttons() == Qt.RightButton:
++        if event.buttons() == Qt.LeftButton or event.buttons() == Qt.MiddleButton or event.buttons() == Qt.RightButton:
+             if self.highlight == 0:
+                 self.highlight = 1 if highlight == 0 else highlight  
+                 
+@@ -207,7 +227,7 @@
+         painter.setFont(font)
+ 
+         #painter.begin(self)
+-        painter.setRenderHint(QPainter.Antialiasing)
++        painter.setRenderHint(getattr(QPainter, "RenderHint", QPainter).Antialiasing)
+         painter.setPen(Qt.NoPen)
+         
+         if self.highlight == 1:
+@@ -220,7 +240,7 @@
+             axis = [Axis(1, 0, 0, QColor(97, 97, 97, 255), 'X'), Axis(0, 1, 0, QColor(187, 187, 187, 255), 'Y'), Axis(0, 0, 1, QColor(123, 123, 123, 255), 'Z')]
+         axis = list(map(self.rotateAxis, axis))
+         axis.sort(key=lambda a: abs(a.z))
+-        background = self.palette().color(QPalette.Window)
++        background = self.palette().color(getattr(QPalette, "ColorRole", QPalette).Window)
+             
+         for a in axis:
+             f = ((a.z if a.z <= 0 else -a.z) + 1) / 2 * 0.5 + 0.5
+@@ -290,7 +310,7 @@
+         if self.highlight == 2:
+             painter.setBrush(self.palette().light())
+         painter.drawEllipse(QPointF(x, y), r3, r3);
+-        instance.icon('tool_zoom').paint(painter, int(x - s * 0.5), int(y - s * 0.5), s2, s2, Qt.AlignCenter, QIcon.Normal if self.isEnabled() else QIcon.Disabled)
++        instance.icon('tool_zoom').paint(painter, int(x - s * 0.5), int(y - s * 0.5), s2, s2, Qt.AlignCenter, getattr(QIcon, "Mode", QIcon).Normal if self.isEnabled() else getattr(QIcon, "Mode", QIcon).Disabled)
+         if self.highlight == 2:
+             painter.setBrush(brush)
+ 
+@@ -298,7 +318,7 @@
+         if self.highlight == 3:
+             painter.setBrush(self.palette().light())
+         painter.drawEllipse(QPointF(x, y), r3, r3);
+-        instance.icon('tool_pan').paint(painter, int(x - s * 0.5), int(y - s * 0.5), s2, s2, Qt.AlignCenter, QIcon.Normal if self.isEnabled() else QIcon.Disabled)
++        instance.icon('tool_pan').paint(painter, int(x - s * 0.5), int(y - s * 0.5), s2, s2, Qt.AlignCenter, getattr(QIcon, "Mode", QIcon).Normal if self.isEnabled() else getattr(QIcon, "Mode", QIcon).Disabled)
+         if self.highlight == 3:
+             painter.setBrush(brush)
+             
+@@ -306,4 +326,4 @@
+             painter.setBrush(self.palette().light())
+         y = h * 0.5 + r3 * 1.5 + m * 0.1
+         painter.drawEllipse(QPointF(x, y), r3, r3);
+-        instance.icon('krita_tool_grid' if (self.ortho) else 'tool_perspectivegrid').paint(painter, int(x - s * 0.5), int(y - s * 0.5), s2, s2, Qt.AlignCenter, QIcon.Normal if self.isEnabled() else QIcon.Disabled)
+\ No newline at end of file
++        instance.icon('krita_tool_grid' if (self.ortho) else 'tool_perspectivegrid').paint(painter, int(x - s * 0.5), int(y - s * 0.5), s2, s2, Qt.AlignCenter, getattr(QIcon, "Mode", QIcon).Normal if self.isEnabled() else getattr(QIcon, "Mode", QIcon).Disabled)
+\ No newline at end of file
+diff --git a/blender_layer2/blender_layer2.action b/blender_layer2/blender_layer_shortcuts.action
+similarity index 100%
+rename from blender_layer2/blender_layer2.action
+rename to blender_layer2/blender_layer_shortcuts.action

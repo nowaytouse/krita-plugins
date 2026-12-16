@@ -1,0 +1,94 @@
+--- a/timer_watch.desktop
++++ b/timer_watch.desktop
+@@ -4,5 +4,5 @@
+ X-KDE-Library=timer_watch
+ X-Python-2-Compatible=false
+ X-Krita-Manual=timer_watch_manual.html
+-Name=Timer Watch
+-Comment=Control amount of time spent working
++Name=时光沙漏
++Comment=控制工作的时间量
+--- a/timer_watch/__init__.py
++++ b/timer_watch/__init__.py
+@@ -31,4 +31,4 @@
+ DOCKER_ID = "pykrita_timer_watch_docker"
+ 
+ # Register the docker so Krita can use it!
+-Application.addDockWidgetFactory( DockWidgetFactory(DOCKER_ID, DockWidgetFactoryBase.DockRight, TimerWatch_Docker) )
++Application.addDockWidgetFactory( DockWidgetFactory(DOCKER_ID, DockWidgetFactoryBase.DockPosition.DockRight, TimerWatch_Docker) )
+--- a/timer_watch/timer_watch_docker.py
++++ b/timer_watch/timer_watch_docker.py
+@@ -25,9 +25,10 @@
+ import webbrowser
+ # Krita Module
+ from krita import *
+-# PyQt5 Modules
+-from PyQt5 import QtWidgets, QtCore, QtGui, uic
+-from PyQt5.QtCore import QUrl
++from ast import literal_eval
++# PyQt6 Modules
++from PyQt6 import QtWidgets, QtCore, QtGui, uic
++from PyQt6.QtCore import QUrl
+ 
+ #endregion
+ #region Global Variables
+@@ -72,7 +73,7 @@
+         # Operating System
+         self.OS = str( QSysInfo.kernelType() ) # WINDOWS=winnt & LINUX=linux
+         if self.OS == 'winnt': # Unlocks icons in Krita for Menu Mode
+-            QApplication.setAttribute( Qt.AA_DontShowIconsInMenus, False )
++            QApplication.setAttribute( Qt.ApplicationAttribute.AA_DontShowIconsInMenus, False )
+ 
+         # Path Name
+         self.directory_plugin = str( os.path.dirname( os.path.realpath( __file__ ) ) )
+@@ -164,7 +165,7 @@
+         else:
+             try:
+                 if mode == "EVAL":
+-                    read = eval( setting )
++                    read = literal_eval( setting )
+                 elif mode == "STR":
+                     read = str( setting )
+                 elif mode == "INT":
+@@ -213,7 +214,7 @@
+         geo = self.layout.mode.geometry()
+         qpoint = geo.bottomLeft()
+         position = self.layout.footer_widget.mapToGlobal( qpoint )
+-        action = qmenu.exec_( position )
++        action = qmenu.exec( position )
+         # Triggers
+         if action == qmenu_clock:
+             self.Mode_Index( 0 )
+@@ -221,7 +222,7 @@
+             self.Mode_Index( 1 )
+     def Menu_Mode_Wheel( self, event ):
+         delta = event.angleDelta()
+-        if event.modifiers() == QtCore.Qt.NoModifier:
++        if event.modifiers() == QtCore.Qt.KeyboardModifier.NoModifier:
+             delta_y = delta.y()
+             value = 0
+             if delta_y > 20:
+@@ -475,10 +476,10 @@
+         # Check~
+         source_valid = source == self.layout.mode or source == self.layout.lcd_number
+         # Mode
+-        if ( event.type() == QEvent.MouseButtonPress and source is self.layout.mode ):
++        if ( event.type() == QEvent.Type.MouseButtonPress and source is self.layout.mode ):
+             self.Menu_Mode_Press( event )
+             return True
+-        if ( event.type() == QEvent.Wheel and source_valid == True ):
++        if ( event.type() == QEvent.Type.Wheel and source_valid == True ):
+             self.Menu_Mode_Wheel( event )
+             return True
+ 
+@@ -503,8 +504,8 @@
+     QtCore.qWarning( "message" )
+     QtCore.qCritical( "message" )
+ 
+-    # PyQt5 Multimedia playback
+-    from PyQt5.QtMultimedia import QMediaPlayer, QMediaContent
++    # PyQt6 Multimedia playback
++    from PyQt6.QtMultimedia import QMediaPlayer, QMediaContent
+     self.player = QMediaPlayer()
+     # Play Sound
+     if self.alarm_sound == True:

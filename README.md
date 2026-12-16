@@ -1,0 +1,38 @@
+# Krita Plugins
+
+[中文](README.zh-CN.md) · [Downloads](https://github.com/nowaytouse/krita-plugins/releases/latest) · [Tracked revisions](plugins.json) · [Changes](CHANGELOG.md)
+
+Four independently maintained Krita 6 plugin builds alongside the original plugin files. One Rust workspace tracks the upstreams. Each release includes the Python sources, license, upstream revision and SHA-256 checksums. This is a community collection.
+
+| Plugin | Maintained for Krita 6 | Original source | Tracking policy |
+| --- | --- | --- | --- |
+| [Pigment.O](https://github.com/EyeOdin/Pigment.O) | [Picker + Sampler](https://github.com/nowaytouse/krita-plugins/releases/latest/download/pigment_o-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/pigment_o-upstream.zip) | master + Qt 6 patch |
+| [Timer Watch](https://github.com/EyeOdin/Timer_Watch) | [Timer](https://github.com/nowaytouse/krita-plugins/releases/latest/download/timer_watch-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/timer_watch-upstream.zip) | master + Qt 6 patch |
+| [Blender Layer Dev](https://github.com/Yuntokon/BlenderLayer/tree/dev) | [Blender Layer](https://github.com/nowaytouse/krita-plugins/releases/latest/download/blender_layer2-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/blender_layer2-upstream.zip) | dev + Qt 6 patch |
+| [Krita UI Redesign](https://github.com/veryprofessionaldodo/Krita-UI-Redesign) | [Redesign](https://github.com/nowaytouse/krita-plugins/releases/latest/download/krita-redesign-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/krita-redesign-upstream.zip) | upstream master reverted to PyQt5, maintained build uses the Qt 6 revision |
+
+## Install
+
+Choose **one ZIP per plugin**. Both variants share the same module ID. On Krita 6 use the maintained version. Upstream variants may require Qt 5. Verify the download against [SHA256SUMS](https://github.com/nowaytouse/krita-plugins/releases/latest/download/SHA256SUMS). Save local customizations first. Krita replaces existing plugin folders when importing.
+
+In Krita open **Tools → Scripts → Import Python Plugin**, select the ZIP, restart, enable it under **Configure Krita → Python Plugin Manager**, then restart again. Find panels under **Settings → Dockers**. [Krita documentation](https://docs.krita.org/en/user_manual/python_scripting/install_custom_python_plugin.html)
+
+**Trust boundary.** Plugins run with your account's permissions. Blender Layer uses Python pickle between the client and server. Only use trusted peers on a trusted machine and keep the connection on loopback. Never expose its port to an untrusted network.
+
+## Maintain
+
+Use Git 2.46+, rustup and Python 3.11+ for archive tests. Run from the repository root. The Rust nightly toolchain is selected automatically.
+
+```sh
+cargo plugins check
+cargo plugins sync
+cargo plugins package
+python3 tests/packages.py
+```
+
+- `check` compares branch tips with the reviewed manifest. Drift and unreachable remotes both return nonzero with distinct messages.
+- `sync` fetches changed commits, applies the patches in disposable Git indexes and builds candidates under `target/candidates/<module>/<commit>/`. The proposed `plugins.json` appears only after a successful build of all changes. No plugin is enabled, executed or installed. Unchanged tips produce no proposal.
+- `package` builds the reviewed revisions in `target/dist/`. Append a module ID to any command to select one plugin. Single builds have a separate output folder. The cache is under `target/upstreams/`.
+- Each day GitHub Actions checks upstream, compiles the candidate Python sources without running them, uploads successful proposals for two days and opens or updates one review issue. Review source diffs, licenses and patches. Test on an isolated Krita profile before accepting a proposed manifest. A held `fork_base` requires an explicit compatibility decision. Push a reviewed `v*` tag to publish the checked release.
+
+The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream license and copyright notices. [Attribution and patch scope](THIRD_PARTY_NOTICES.md).

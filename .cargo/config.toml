@@ -1,0 +1,5 @@
+[build]
+target-dir = "target"
+
+[alias]
+plugins = "run --locked --package krita-plugins --"

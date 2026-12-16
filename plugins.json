@@ -1,0 +1,27 @@
+{
+  "blender_layer2": {
+    "repo": "Yuntokon/BlenderLayer",
+    "branch": "dev",
+    "upstream": "51eb06403d381e571f496a306d34824d1e2acee1",
+    "patch": true
+  },
+  "krita-redesign": {
+    "repo": "veryprofessionaldodo/Krita-UI-Redesign",
+    "branch": "master",
+    "upstream": "6a0442e402e19c686550d480a71b881497783760",
+    "fork_base": "5623247a2cb36114e1698c65324b7dde06b4a4bf",
+    "patch": false
+  },
+  "pigment_o": {
+    "repo": "EyeOdin/Pigment.O",
+    "branch": "master",
+    "upstream": "046a13854be082cc115413b7341fd9a6050e33d8",
+    "patch": true
+  },
+  "timer_watch": {
+    "repo": "EyeOdin/Timer_Watch",
+    "branch": "master",
+    "upstream": "d9f5dd6afba5e80cbfdb3026076c93da5db87c89",
+    "patch": true
+  }
+}
