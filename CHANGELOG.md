@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Running package checks with Krita's importer no longer adds Python bytecode to the signed application.
+
 ## 0.1.1 (2026-12-17)
 
 - Stop the maintained Pigment.O picker from querying the active layer when Krita detaches a canvas. Resume color tracking when the next view attaches.

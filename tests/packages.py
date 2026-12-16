@@ -44,6 +44,8 @@ def main():
     if args.importer:
         builtins.i18n = lambda text: text
         sys.path.insert(0, str(args.importer.resolve()))
+        # The importer can live inside a signed macOS app. Never add bytecode there.
+        sys.dont_write_bytecode = True
         from plugin_importer import PluginImporter
         importer = PluginImporter
 
