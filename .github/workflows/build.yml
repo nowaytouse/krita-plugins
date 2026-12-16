@@ -23,6 +23,7 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
           cargo plugins brushes
+          python3 tests/bundles.py
       - name: Package and inspect both channels
         run: |
           cargo plugins package

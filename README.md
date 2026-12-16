@@ -46,3 +46,21 @@ The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream lic
 - `cargo plugins brushes --check` uses authenticated GitHub CLI to check the latest release tag and asset ID or the default branch commit. The daily workflow runs the same check. Changes and lookup errors return a nonzero status. A branch update can be documentation only.
 
 Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. No command installs or replaces brushes. Verify licenses, preset coverage, dependencies and strokes in an isolated library before updating upstream pins and original file hashes. Keep tilt and handedness variants separate.
+
+### Local brush libraries
+
+Use Python 3.11+ with the CLI. Use a fresh output directory outside Krita's resource folder.
+
+```sh
+cargo plugins brushes split stage A.bundle B.bundle
+cargo plugins brushes rebuild next stage updates/A.bundle
+cargo plugins brushes join standalone next/A.bundle next/B.bundle
+```
+
+After indexing, run `cargo plugins brushes verify DIR` with Krita closed. This checks for missing loose tips, textures and presets in the index, verifies linked bytes and checks that the pool is active. It cannot validate stroke appearance.
+
+`split` preserves preset bytes and moves brush tips and patterns to `Krita_Shared.bundle`. It shares matching paths with identical bytes and keeps conflicting variants local. Enable the shared bundle alongside the separate preset packs. Use `join` to restore the original members for independent use. ZIP container bytes can change.
+
+`rebuild` finds managed packs, verifies shared SHA-256 references and optionally substitutes reviewed packs by exact filename. It regenerates the set and checks the round trip before publishing the new directory. Keep the complete set together. `LOCAL` in the directory listing only identifies the reserved name.
+
+Test with a complete copy of the library, including loose brushes. A copied index without its files can trigger Krita's fallback brush assertion. For previously indexed packs, remove the old set from the test folder with Krita closed and restart once before adding the new set to avoid stale entries. Compare tags, variants and strokes before switching. Keep source files available until verified. Never commit the generated bundles.

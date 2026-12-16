@@ -21,6 +21,7 @@ enum Source {
     Manual {
         url: String,
         note: String,
+        sha256: Option<String>,
     },
 }
 type Catalog = BTreeMap<String, Source>;
@@ -40,10 +41,16 @@ impl Source {
     fn digest(&self) -> Option<&str> {
         match self {
             Self::Head { sha256, .. } | Self::Release { sha256, .. } => Some(sha256),
-            Self::Manual { .. } => None,
+            Self::Manual { sha256, .. } => sha256.as_deref(),
         }
     }
     fn validate(&self) -> Result<()> {
+        if let Some(h) = self.digest() {
+            ensure!(
+                h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()),
+                "invalid SHA-256"
+            );
+        }
         let repo = match self {
             Self::Head { repo, revision, .. } => {
                 commit(revision)?;
@@ -55,7 +62,7 @@ impl Source {
                 ensure!(!tag.is_empty() && *asset > 0, "invalid release");
                 repo
             }
-            Self::Manual { url, note } => {
+            Self::Manual { url, note, .. } => {
                 ensure!(
                     url.starts_with("https://") && !note.is_empty(),
                     "invalid review link"
@@ -66,11 +73,6 @@ impl Source {
         ensure!(
             repo.split('/').count() == 2 && repo.split('/').all(valid_name),
             "invalid repository"
-        );
-        ensure!(
-            self.digest()
-                .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())),
-            "invalid SHA-256"
         );
         Ok(())
     }
@@ -100,7 +102,7 @@ impl Source {
         let path = match self {
             Self::Head { repo, .. } => format!("repos/{repo}/commits/HEAD"),
             Self::Release { repo, .. } => format!("repos/{repo}/releases/latest"),
-            Self::Manual { url, note } => {
+            Self::Manual { url, note, .. } => {
                 println!("MANUAL {name} {url} {note}");
                 return Ok(());
             }
@@ -151,6 +153,10 @@ fn inspect(path: &Path, catalog: &Catalog) -> Result<()> {
             continue;
         }
         files += 1;
+        if n == "Krita_Shared.bundle" {
+            println!("LOCAL {n} (not verified)");
+            continue;
+        }
         let Some(source) = catalog.get(n.as_ref()) else {
             unknown += 1;
             continue;
@@ -162,7 +168,7 @@ fn inspect(path: &Path, catalog: &Catalog) -> Result<()> {
                 "DIFFERENT"
             };
             println!("{verdict} {n}");
-        } else if let Source::Manual { url, note } = source {
+        } else if let Source::Manual { url, note, .. } = source {
             println!("MANUAL {n} {url} {note}");
         }
     }
@@ -172,6 +178,17 @@ fn inspect(path: &Path, catalog: &Catalog) -> Result<()> {
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
+    if matches!(args, [mode, _] if mode == "verify")
+        || matches!(args, [mode, _, _, ..] if matches!(mode.as_str(), "split" | "join" | "rebuild"))
+    {
+        let status = Command::new(if cfg!(windows) { "python" } else { "python3" })
+            .args(["-I", "-B", "-c", include_str!("bundles.py")])
+            .args(args)
+            .status()
+            .context("running the local Python 3.11+ bundle processor")?;
+        ensure!(status.success(), "bundle {} failed", args[0]);
+        return Ok(());
+    }
     let catalog = load()?;
     match args {
         [] => println!("{} brush entries validated", catalog.len()),
@@ -186,7 +203,9 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             ensure!(errors == 0, "{errors} brush checks need attention");
         }
         [dir] if !dir.starts_with('-') => inspect(Path::new(dir), &catalog)?,
-        _ => bail!("usage: cargo plugins brushes [--check | directory]"),
+        _ => bail!(
+            "usage: cargo plugins brushes [--check | directory | split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR]"
+        ),
     }
     Ok(())
 }
