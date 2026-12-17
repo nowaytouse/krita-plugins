@@ -1,0 +1,138 @@
+diff --git a/brush_variants/__init__.py b/brush_variants/__init__.py
+index 79e9fa6..959466c 100644
+--- a/brush_variants/__init__.py
++++ b/brush_variants/__init__.py
+@@ -28,7 +28,7 @@ import math, random
+ try:
+     from PyQt6.QtGui import QIcon
+     from PyQt6.QtWidgets import QWidget, QVBoxLayout, QSizePolicy, QPushButton
+-    from PyQt6.QtGui import QAction
++    from PyQt6.QtCore import QLocale
+ except:
+     from PyQt5.QtGui import QIcon
+     from PyQt5.QtWidgets import QWidget, QAction, QVBoxLayout, QSizePolicy, QPushButton
+@@ -61,6 +61,10 @@ saturationMutMax = 0.3
+ valueMutMax = 0.25
+ 
+ 
++def label(en, zh):
++    return zh if QLocale.system().name().startswith("zh") else en
++
++
+ class Mutator(Extension):
+     ''' Mutator Class - Krita Extension 
+     The Mutator Krita extension script randomly mutates some of the artist's 
+@@ -79,7 +83,7 @@ class Mutator(Extension):
+         '''
+         Adds an "action" to the Krita menus, which connects to the mutate function.
+         '''
+-        action = window.createAction("mutate", i18n("Mutate"), "tools/scripts")
++        action = window.createAction("brush_variants_mutate", label("Vary brush", "生成笔刷变体"), "tools/scripts")
+         action.triggered.connect(self.mutate)
+ 
+     def mutate(self):
+@@ -98,6 +102,12 @@ class Mutator(Extension):
+         if view.document() == None:
+             return
+         
++        docker = window.qwindow().findChild(MutatorDocker, "brushVariantsDocker")
++        if docker is None:
++            return
++        if not docker.capture(view):
++            return
++
+         #Brush mutations...
+         newSize = view.brushSize() + calculate_mutation(clamp(sizeMutMax()[0], sizeMutMax()[1], view.brushSize()) * sizeMutMax()[2], nSizeMut)
+         view.setBrushSize(clamp(1, 1000, newSize))
+@@ -119,7 +129,14 @@ class Mutator(Extension):
+         mutatedNormalizedSaturation = clamp(0.01, 1, canvasColorFG.saturationF() + calculate_mutation(saturationMutMax, nSaturationMut))
+         mutatedNormalizedValue = clamp(0, 1, canvasColorFG.valueF() + calculate_mutation(valueMutMax, nValueMut))
+ 
+-        canvasColorFG.setHsvF(mutatedNormalizedHue, mutatedNormalizedSaturation, mutatedNormalizedValue)
++        if not (nHueMut or nSaturationMut or nValueMut):
++            return
++        if canvasColorFG.hueF() < 0:
++            mutatedNormalizedSaturation = 0.0
++        elif not nSaturationMut:
++            mutatedNormalizedSaturation = canvasColorFG.saturationF()
++        canvasColorFG.setHsvF(mutatedNormalizedHue % 1.0, mutatedNormalizedSaturation,
++                              mutatedNormalizedValue, canvasColorFG.alphaF())
+         view.setForeGroundColor(ManagedColor.fromQColor(canvasColorFG))
+ 
+         # Low-priority canvas-floating message...
+@@ -153,7 +170,8 @@ class MutatorDocker(DockWidget):
+     def __init__(self):
+         super().__init__()
+         
+-        self.setWindowTitle(i18n("Mutator"))
++        self.setWindowTitle(label("Brush Variants", "笔刷变体"))
++        self.original = None
+         
+         # Create body, set widget and setup layout...
+         body = QWidget(self)
+@@ -233,10 +251,14 @@ class MutatorDocker(DockWidget):
+         body.layout().addStretch()
+ 
+         # Create mutate button...
+-        mutateButton = QPushButton(i18n("Mutate"))
++        mutateButton = QPushButton(label("Vary brush", "生成变体"))
+         mutateButton.setToolTip(i18n("Invokes the \"Mutate\" action, which randomly mutates various global brush and color settings based on the mutation settings configured above."))
+         mutateButton.clicked.connect(self.trigger_mutate)
+         body.layout().addWidget(mutateButton)
++        self.restore_button = QPushButton(label("Restore original", "恢复原参数"))
++        self.restore_button.setEnabled(False)
++        self.restore_button.clicked.connect(self.restore)
++        body.layout().addWidget(self.restore_button)
+     
+          
+     # Slider event handlers...
+@@ -277,13 +299,45 @@ class MutatorDocker(DockWidget):
+ 
+ 
+     def trigger_mutate(self):
+-        Krita.instance().action("mutate").activate(QAction.Trigger)
++        action = Krita.instance().action("brush_variants_mutate")
++        if action is not None:
++            action.trigger()
++
++    def capture(self, view):
++        preset = view.currentBrushPreset()
++        if not preset:
++            return False
++        key = (preset.filename(), preset.name())
++        if self.original is None or self.original[0] != key:
++            self.original = (key, view.brushSize(), view.brushRotation(),
++                             view.paintingOpacity(), view.paintingFlow(), view.foregroundColor())
++            self.restore_button.setEnabled(True)
++        return True
++
++    def restore(self):
++        window = Krita.instance().activeWindow()
++        view = window.activeView() if window else None
++        if not self.original or not view or not view.document():
++            return
++        preset, size, rotation, opacity, flow, color = self.original
++        current = view.currentBrushPreset()
++        if current and (current.filename(), current.name()) == preset:
++            view.setBrushSize(size)
++            view.setBrushRotation(rotation)
++            view.setPaintingOpacity(opacity)
++            view.setPaintingFlow(flow)
++            view.setForeGroundColor(color)
++        else:
++            view.showFloatingMessage(label("Brush has changed", "笔刷已切换"), QIcon(), 1200, 2)
++        self.canvasChanged(None)
+ 
+ 
+-    def canvasChanged(self, canvas): # Unused
+-        pass
++    def canvasChanged(self, canvas):
++        self.original = None
++        if hasattr(self, "restore_button"):
++            self.restore_button.setEnabled(False)
+ 
+ 
+ # Krita boilerplate.
+ Krita.instance().addExtension(Mutator(Krita.instance()))
+-Krita.instance().addDockWidgetFactory(DockWidgetFactory("mutatorDocker", DockWidgetFactory.DockPosition.DockRight, MutatorDocker))
++Krita.instance().addDockWidgetFactory(DockWidgetFactory("brushVariantsDocker", DockWidgetFactory.DockPosition.DockRight, MutatorDocker))

@@ -1,0 +1,59 @@
+diff --git a/ai_diffusion/document.py b/ai_diffusion/document.py
+index c6cc0d4..12460c5 100644
+--- a/ai_diffusion/document.py
++++ b/ai_diffusion/document.py
+@@ -166,6 +166,11 @@ class KritaDocument(Document):
+                 if other != doc and id and other_id == id:
+                     id = None  # doc is a copy of other, give it a new ID (see #2164)
+                     break
++            if id is None:
++                # Leave unrelated canvases untouched until a backend is connected.
++                from .model.root import root
++                if not root.connection.client_if_connected:
++                    return None
+             if id and id in cls._instances:
+                 cached = cls._instances[id]
+                 if cached._doc in all_docs:  # don't reuse if the document was closed
+diff --git a/ai_diffusion/extension.py b/ai_diffusion/extension.py
+index 4791ed3..f9280a2 100644
+--- a/ai_diffusion/extension.py
++++ b/ai_diffusion/extension.py
+@@ -52,7 +52,7 @@ class AIToolsExtension(Extension):
+         notifier.applicationClosing.connect(self.shutdown)  # type: ignore
+ 
+     def setup(self):
+-        eventloop.run(root.autostart(self._settings_dialog.connection.update_ui))
++        pass  # Connect only on explicit request in the docker.
+ 
+     def shutdown(self):
+         root.server.terminate()
+diff --git a/ai_diffusion/settings.py b/ai_diffusion/settings.py
+index d484995..07bedc1 100644
+--- a/ai_diffusion/settings.py
++++ b/ai_diffusion/settings.py
+@@ -171,11 +171,11 @@ class Settings(QObject):
+ 
+     auto_update: bool
+     _auto_update = Setting(
+-        _("Enable Automatic Updates"), True, _("Check for new versions of the plugin on startup")
++        _("Enable Automatic Updates"), False, _("Check for new versions of the plugin on startup")
+     )
+ 
+     civitai_collection: bool
+-    _civitai_collection = Setting(_("Collect model information from civitai.com"), True)
++    _civitai_collection = Setting(_("Collect model information from civitai.com"), False)
+ 
+     server_mode: ServerMode
+     _server_mode = Setting(
+diff --git a/ai_diffusion/ui/diffusion.py b/ai_diffusion/ui/diffusion.py
+index 3d808e3..85dcbca 100644
+--- a/ai_diffusion/ui/diffusion.py
++++ b/ai_diffusion/ui/diffusion.py
+@@ -347,6 +347,7 @@ class HistoryDockWidget(DockWidget):
+         self._history = HistoryWidget(self)
+         self._history.item_activated.connect(self.apply_result)
+         self.setWidget(self._history)
++        root.connection.state_changed.connect(self.update_content)
+         root.model_created.connect(self.register_model)
+ 
+     def canvasChanged(self, canvas: krita.Canvas):

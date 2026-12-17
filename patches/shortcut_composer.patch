@@ -1,0 +1,94 @@
+diff --git a/shortcut_composer/input_adapter/action_manager.py b/shortcut_composer/input_adapter/action_manager.py
+index ec94482..db5943b 100644
+--- a/shortcut_composer/input_adapter/action_manager.py
++++ b/shortcut_composer/input_adapter/action_manager.py
+@@ -52,7 +52,7 @@ class ActionManager:
+ 
+     def __init__(self, window) -> None:
+         self._window = window
+-        self._event_filter = ReleaseKeyEventFilter()
++        self._event_filter = ReleaseKeyEventFilter(window.qwindow())
+         self._stored_actions: dict[str, ActionContainer] = {}
+ 
+     def bind_action(self, action: ComplexActionInterface) -> None:
+diff --git a/shortcut_composer/input_adapter/action_manager_utils/release_key_event_filter.py b/shortcut_composer/input_adapter/action_manager_utils/release_key_event_filter.py
+index 89f52b7..e17aa56 100644
+--- a/shortcut_composer/input_adapter/action_manager_utils/release_key_event_filter.py
++++ b/shortcut_composer/input_adapter/action_manager_utils/release_key_event_filter.py
+@@ -3,19 +3,20 @@
+ 
+ from typing import Callable, Literal
+ 
+-from PyQt.QtCore import QEvent
+-from PyQt.QtWidgets import QMdiArea
++from PyQt.QtCore import QEvent, QObject
++from PyQt.QtWidgets import QApplication
+ 
+ EventCallback = Callable[[QEvent], None]
+ 
+ 
+-class ReleaseKeyEventFilter(QMdiArea):
++class ReleaseKeyEventFilter(QObject):
+     """Event filter for running registered callbacks on KeyRelease."""
+ 
+-    def __init__(self) -> None:
++    def __init__(self, parent) -> None:
+         """Create list to hold callbacks as they get registered."""
+-        super().__init__(None)
++        super().__init__(parent)
+         self._release_callbacks: list[EventCallback] = []
++        QApplication.instance().installEventFilter(self)
+ 
+     def register_release_callback(self, callback: EventCallback) -> None:
+         """Register callback, so it can get executed on each KeyRelease."""
+diff --git a/shortcut_composer/input_adapter/action_manager_utils/shortcut_adapter.py b/shortcut_composer/input_adapter/action_manager_utils/shortcut_adapter.py
+index 256bb9b..79a6f0b 100644
+--- a/shortcut_composer/input_adapter/action_manager_utils/shortcut_adapter.py
++++ b/shortcut_composer/input_adapter/action_manager_utils/shortcut_adapter.py
+@@ -1,7 +1,7 @@
+ # SPDX-FileCopyrightText: © 2022-2026 Wojciech Trybus <wojtryb@gmail.com>
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
+-from time import time
++from time import monotonic
+ 
+ from PyQt.QtGui import QKeyEvent
+ 
+@@ -29,13 +29,15 @@ class ShortcutAdapter:
+     def __init__(self, action: ComplexActionInterface) -> None:
+         self.action = action
+         self.local_lock = False
+-        self.last_press_time = time()
++        self.last_press_time = monotonic()
+ 
+     def on_key_press(self) -> None:
+         """Run action's on_key_press() and remember the time of it."""
+-        self.local_lock = True
+-        self.last_press_time = time()
++        if self.local_lock:
++            return
++        self.last_press_time = monotonic()
+         self.action.on_key_press()
++        self.local_lock = True
+ 
+     def event_filter_callback(self, release_event: QKeyEvent) -> None:
+         """Handle key release if the event is related to the action."""
+@@ -44,10 +46,12 @@ class ShortcutAdapter:
+ 
+     def _on_key_release(self) -> None:
+         """Run proper key release methods based on time elapsed from press."""
+-        elapsed_time = time() - self.last_press_time
+-        if elapsed_time < self.action.short_vs_long_press_time:
+-            self.action.on_short_key_release()
+-        else:
+-            self.action.on_long_key_release()
+-        self.action.on_every_key_release()
++        elapsed_time = monotonic() - self.last_press_time
+         self.local_lock = False
++        try:
++            if elapsed_time < self.action.short_vs_long_press_time:
++                self.action.on_short_key_release()
++            else:
++                self.action.on_long_key_release()
++        finally:
++            self.action.on_every_key_release()

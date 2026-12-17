@@ -5,6 +5,12 @@
     "upstream": "51eb06403d381e571f496a306d34824d1e2acee1",
     "patch": true
   },
+  "comics_preview_docker": {
+    "repo": "IchigoMilk/comics_preview_docker",
+    "branch": "feature/reload",
+    "upstream": "cedeeead449e60d68c49e8e5b7ad0a560e3a5102",
+    "patch": true
+  },
   "krita-redesign": {
     "repo": "veryprofessionaldodo/Krita-UI-Redesign",
     "branch": "master",
@@ -16,6 +22,12 @@
     "repo": "EyeOdin/Pigment.O",
     "branch": "master",
     "upstream": "046a13854be082cc115413b7341fd9a6050e33d8",
+    "patch": true
+  },
+  "shortcut_composer": {
+    "repo": "wojtryb/Shortcut-Composer",
+    "branch": "main",
+    "upstream": "e3fe151c01387c2d14d1d9ebfae0b85c36645e49",
     "patch": true
   },
   "timer_watch": {

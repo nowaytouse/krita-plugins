@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (2026-12-17)
+
+- Add Shortcut Composer, Comics Preview Docker, Brush Variants and AI Diffusion. Track the Mutator source and the official AI client release alongside Git branch checks.
+
+- Add an opt-in macOS Topgrade step for installed fork plugins and reviewed brush bundles. Preserve local edits, recognize repackaged files without reinstalling and defer replacements while Krita is open.
+- Restore brush parameters after experimenting with variants. Keep AI Diffusion disconnected by default and avoid adding AI identifiers to ordinary documents while disconnected.
+
+- Running package checks with Krita's importer no longer adds Python bytecode to the signed application.
+
 ## 0.1.1 (2026-12-17)
 
 - Stop the maintained Pigment.O picker from querying the active layer when Krita detaches a canvas. Resume color tracking when the next view attaches.
