@@ -5,6 +5,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      rolling:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,12 +17,20 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate processor
+      - id: prepare
+        if: inputs.rolling && github.ref == 'refs/heads/main'
+        name: Check pinned sources and replay fork patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B scripts/rolling.py
+      - name: Validate processor and update transactions
         run: |
           cargo fmt --all --check
           cargo clippy --locked --all-targets -- -D warnings
@@ -25,14 +38,22 @@ jobs:
           cargo plugins brushes
           python3 tests/bundles.py
           python3 -I -B tests/update.py
-      - name: Package and inspect both channels
+          python3 -I -B tests/rolling.py
+      - name: Package both channels and fetch the pinned Krita 6 importer
+        if: github.event_name != 'schedule' || steps.prepare.outputs.tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cargo plugins package
-          python3 tests/packages.py
-          python3 tests/picker.py
-      - if: startsWith(github.ref, 'refs/tags/v')
+          mkdir -p target/importer
+          gh api -H 'Accept: application/vnd.github.raw+json' repos/KDE/krita/git/blobs/8e2a024418f0779cc9ff8ac2ce9d5155dc297e1f > target/importer/plugin_importer.py
+          echo '61ef8f31c21348603806f26b456ff341b3edc56a9915df7ccf7b391f10b2595a  target/importer/plugin_importer.py' | sha256sum -c -
+      - name: Verify all ZIPs through Krita's importer
+        if: github.event_name != 'schedule' || steps.prepare.outputs.tag
+        run: |
+          python3 -I -B tests/packages.py --importer target/importer
+          if test -f target/promotion.diff; then cp target/promotion.diff target/dist/; fi
+      - if: startsWith(github.ref, 'refs/tags/v') || steps.prepare.outputs.tag
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified
@@ -40,22 +61,36 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - name: Test canvas callbacks without credentials or network
+        if: github.event_name != 'schedule' || steps.prepare.outputs.tag
+        run: |
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/target/dist"
+          cp tests/picker.py "$tmp/"
+          cp target/dist/pigment_o-fork.zip "$tmp/target/dist/"
+          cd "$tmp"
+          chmod 755 .
+          sudo unshare --net -- setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs env -i /usr/bin/python3 -I -B picker.py
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (inputs.rolling && github.ref == 'refs/heads/main' && needs.test.outputs.tag != '')
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    concurrency: publish
     permissions:
       contents: write
       actions: read
     steps:
-      - name: Publish verified ZIP files
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Publish the verified inventory
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.tag || github.ref_name }}
+          MODE: ${{ inputs.rolling && 'rolling' || 'manual' }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name verified
-          sha256sum -c SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Krita Plugins $GITHUB_REF_NAME" \
-            --notes 'Choose **-fork.zip** for the maintained Krita 6 builds. **-upstream.zip** contains original upstream plugin files and may require Qt 5. Install one variant per plugin. See the README for provenance, compatibility and Blender trust requirements.' \
-            SHA256SUMS ./*.zip
+          gh run download "$GITHUB_RUN_ID" --name verified --dir "$RUNNER_TEMP/verified"
+          python3 -I -B scripts/publish.py "$RUNNER_TEMP/verified" "$TAG" "$MODE"

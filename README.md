@@ -38,9 +38,9 @@ Run `cargo plugins update` from this checkout with Python 3.11+ and authenticate
 
 The first run recognizes installed copies matching the latest published fork. Later runs check installed file hashes, GitHub asset digests and SHA256SUMS. Only newer fork releases can replace recognized plugins. Unknown versions and edits stay local. Missing plugins stay uninstalled.
 
-For installed GitHub brushes, the local catalog selects sources and the reviewed main branch supplies new checksums. Automatic replacement requires the same name and repository and keeps all preset, brush and pattern paths. Manual sources and split packs are excluded. Close Krita before applying updates. Pending changes while open return a nonzero status. A failed replacement rolls back. After a hard interruption, inspect `pending-update` in the adjacent `krita-plugin-maintenance` directory before continuing.
+For installed GitHub brushes, the local catalog selects sources and the verified main branch supplies new checksums. Automatic replacement requires the same name and repository and keeps all preset, brush and pattern paths. Manual sources and split packs are excluded. Close Krita before applying updates. Pending changes while open return a nonzero status. A failed replacement rolls back. After a hard interruption, inspect `pending-update` in the adjacent `krita-plugin-maintenance` directory before continuing.
 
-Registered development builds show `LOCAL FORK` until their first release. Missing previously released assets stop the update. The supplemental KDE Mutator and AI Diffusion checks track a source blob and a release asset respectively. A changed digest needs manual review before packaging.
+Registered development builds show `LOCAL FORK` until their first release. Missing previously released assets stop the update. The supplemental KDE Mutator and AI Diffusion checks track a source blob and a release asset respectively. A replacement under an existing release tag blocks promotion.
 
 ## Maintain
 
@@ -56,7 +56,15 @@ python3 tests/packages.py
 - `check` compares branch tips with the reviewed manifest. Drift and unreachable remotes both return nonzero with distinct messages.
 - `sync` fetches changed commits, applies the patches in disposable Git indexes and builds candidates under `target/candidates/<module>/<commit>/`. The proposed `plugins.json` appears only after a successful build of all changes. No plugin is enabled, executed or installed. Unchanged tips produce no proposal.
 - `package` builds the reviewed revisions in `target/dist/`. Append a module ID to any command to select one plugin. Single builds have a separate output folder. The cache is under `target/upstreams/`.
-- Each day GitHub Actions checks upstream, compiles the candidate Python sources without running them, uploads successful proposals for two days and opens or updates one review issue. Review source diffs, licenses and patches. Test on an isolated Krita profile before accepting a proposed manifest. A held `fork_base` requires an explicit compatibility decision. Push a reviewed `v*` tag to publish the checked release.
+- `discover` records Git tips and caches both sides of a change for the rolling job. Use `sync` for local candidate builds.
+
+### Automatic releases
+
+[Track plugin updates](../../actions/workflows/upstream.yml) runs daily at 02:27 UTC and on dispatch from main. It follows six Git branches, the KDE Mutator blob, the official AI Diffusion client and five GitHub brush sources. It replays patches with a three-way merge, keeps UI Redesign on its Qt 6 fork base and checks releases for replacements. Manual or renamed brush packs require a source decision.
+
+Changes trigger processor and transaction tests, Python compilation, license and fork checks, a pinned Krita 6 ZIP importer and an isolated canvas callback test. These checks cannot prove interactive behavior or detect every unsafe upstream change. New upstream code is trusted after automated checks. Only enable plugins from sources you trust.
+
+A separate publisher advances main and a patch tag atomically, then compares all uploaded digests before publishing the draft. An interrupted upload retries the same tag while main still points at that automated commit. No changes means no release. A failed job updates one issue with a run link. Fix conflicts or failed checks on main and rerun the workflow. Success closes that issue. Local Topgrade continues to consume published forks only.
 
 The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream license and copyright notices. [Attribution and patch scope](THIRD_PARTY_NOTICES.md).
 
@@ -66,9 +74,9 @@ The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream lic
 
 - `cargo plugins brushes` validates the catalog offline.
 - `cargo plugins brushes "/path/to/krita"` checks regular top-level `.bundle` files offline by filename and SHA-256. Untracked files are counted without printing their names. A file may be installed but disabled.
-- `cargo plugins brushes --check` uses authenticated GitHub CLI to check the latest release tag and asset ID or the default branch commit. The daily workflow runs the same check. Changes and lookup errors return a nonzero status. A branch update can be documentation only.
+- `cargo plugins brushes --check` uses authenticated GitHub CLI to check the latest release tag and asset ID or the default branch commit. The daily workflow also checks these sources. Changes and lookup errors return a nonzero status. A branch update can be documentation only.
 
-Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. Inspection is read-only. Only the separate `update` command replaces recognized installed brush bundles. Verify licenses, preset coverage, dependencies and strokes in an isolated library before updating upstream pins and original file hashes. Keep tilt and handedness variants separate.
+Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. Inspection is read-only. Only the separate `update` command replaces recognized installed brush bundles. For new sources, verify licenses, dependencies and strokes in an isolated library before adding them. Keep tilt and handedness variants separate.
 
 ### Local brush libraries
 

@@ -197,12 +197,17 @@ fn validate_tree(dir: &Path, tree: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
+fn cache(name: &str) -> Result<std::path::PathBuf> {
     let dir = Path::new("target/upstreams").join(name);
     fs::create_dir_all(&dir)?;
     if !dir.join("HEAD").is_file() {
         git(&dir, &["init", "--bare", "--quiet"])?;
     }
+    Ok(dir)
+}
+
+fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
+    let dir = cache(name)?;
     let base = spec.fork_base.as_deref().unwrap_or(&spec.upstream);
     fetch(&dir, &spec.url(), &spec.upstream)?;
     fetch(&dir, &spec.url(), base)?;
@@ -363,10 +368,14 @@ fn main() -> Result<()> {
         }
         return build(&selected, &out, &extras);
     }
-    ensure!(matches!(mode, "check" | "sync"), "unknown command");
+    ensure!(
+        matches!(mode, "check" | "sync" | "discover"),
+        "unknown command"
+    );
     let mut changed = Catalog::new();
     let mut failures = Vec::new();
-    if !extras.is_empty()
+    if mode != "discover"
+        && !extras.is_empty()
         && !Command::new("python3")
             .args([
                 "-I",
@@ -391,6 +400,13 @@ fn main() -> Result<()> {
                     "{name} https://github.com/{}/compare/{}...{tip}",
                     p.repo, p.upstream
                 );
+                if mode == "discover" {
+                    let dir = cache(name)?;
+                    for revision in [&p.upstream, &tip] {
+                        fetch(&dir, &p.url(), revision)?;
+                        validate_tree(&dir, revision, name)?;
+                    }
+                }
                 p.upstream = tip;
                 changed.insert(name.clone(), p.clone());
                 catalog.insert(name.clone(), p.clone());
@@ -398,7 +414,14 @@ fn main() -> Result<()> {
             Err(err) => failures.push(format!("{name}: {err:#}")),
         }
     }
-    if mode == "sync" {
+    if mode == "discover" {
+        ensure!(failures.is_empty(), "{}", failures.join("\n"));
+        fs::create_dir_all("target/candidates")?;
+        fs::write(
+            "target/candidates/discovered.json",
+            serde_json::to_string_pretty(&catalog)? + "\n",
+        )?;
+    } else if mode == "sync" {
         let out = Path::new("target/candidates");
         fs::create_dir_all(out)?;
         let lock = out.join("plugins.json");

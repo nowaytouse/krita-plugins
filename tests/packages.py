@@ -16,25 +16,45 @@ def verify(path, module, commit, fork, importer):
         assert len(set(paths)) == len(paths)
         assert f"{module}/" in paths and f"{module}/__init__.py" in paths
         assert "LICENSE" in paths and commit in archive.read("ORIGIN.txt").decode()
+        license_text = archive.read("LICENSE")
+        if module == "brush_variants":
+            assert b"Licensed under the MIT License." in license_text
+        else:
+            assert b"GNU GENERAL PUBLIC LICENSE" in license_text and b"Version 3" in license_text
         if module == "ai_diffusion":
             assert "ai_diffusion/websockets/LICENSE" in paths
             assert "ai_diffusion/websockets/src/websockets/__init__.py" in paths
-            assert (b"root.autostart(" in archive.read("ai_diffusion/extension.py")) != fork
-            assert (b"if not root.connection.client_if_connected:" in archive.read("ai_diffusion/document.py")) == fork
-        if module == "brush_variants":
+            if fork:
+                assert b"root.autostart(" not in archive.read("ai_diffusion/extension.py")
+                assert b"if not root.connection.client_if_connected:" in archive.read("ai_diffusion/document.py")
+                settings = archive.read("ai_diffusion/settings.py")
+                assert b'_("Enable Automatic Updates"), False' in settings
+                assert b'_("Collect model information from civitai.com"), False' in settings
+        if fork and module == "brush_variants":
             code = archive.read("brush_variants/__init__.py")
-            assert (b"QAction.Trigger" in code) != fork
-            assert (b"def restore(" in code) == fork
+            assert b"QAction.Trigger" not in code and b"def restore(" in code
+        if fork and module == "comics_preview_docker":
+            assert b"os.path.commonpath" in archive.read(f"{module}/{module}.py")
+        if fork and module == "shortcut_composer":
+            assert b"ReleaseKeyEventFilter(window.qwindow())" in archive.read(
+                "shortcut_composer/input_adapter/action_manager.py")
+        if fork and module == "timer_watch":
+            assert b"literal_eval(" in archive.read("timer_watch/timer_watch_docker.py")
+        qt6 = False
         cfg = ConfigParser(interpolation=None)
         cfg.read_string(archive.read(module + ".desktop").decode())
         assert cfg["Desktop Entry"]["X-KDE-Library"] == module
         for f in paths:
             assert not f.startswith("/") and ".." not in f.split("/") and "\\" not in f
+            assert not f.lower().endswith((".so", ".dll", ".dylib", ".exe", ".pyc", ".pyd", ".sh"))
             if f.endswith(".py"):
-                compile(archive.read(f), f, "exec")
+                source = archive.read(f)
+                compile(source, f, "exec")
+                qt6 |= f.startswith(module + "/") and b"PyQt6" in source
             if fork:
                 # Krita 6 already reads actions inside the module.
                 assert Path(f).name != module + ".action"
+        assert not fork or qt6, f"{module} lost Qt 6 support"
         if importer:
             with TemporaryDirectory() as tmp:
                 loader = importer(str(path), tmp, lambda _: False)

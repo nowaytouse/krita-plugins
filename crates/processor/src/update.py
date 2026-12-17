@@ -1,4 +1,4 @@
-"""Maintain installed Krita 6 resources from reviewed releases. Never load a plugin."""
+"""Maintain installed Krita 6 resources from verified releases. Never load a plugin."""
 import configparser
 import copy
 import fcntl
@@ -19,9 +19,9 @@ bundles = runpy.run_path(str(Path(__file__).with_name("bundles.py")))
 require = bundles["require"]
 REPO = "repos/nowaytouse/krita-plugins"
 AI_REPO = "repos/Acly/krita-ai-diffusion"
-AI_VERSION = "v2.0.1"
-AI_ASSET = 874103016
-AI_SHA = "5b46e24f2b3cb2c7bbb9d343872093f394ba1991527731e6ff4cd4ab475c7cd7"
+pins = json.loads((Path(__file__).resolve().parents[3] / "extras.json").read_text())
+AI_VERSION, AI_ASSET, AI_SHA = pins["AI_VERSION"], pins["AI_ASSET"], pins["AI_SHA"]
+MUTATOR_BLOB, MUTATOR_SHA = pins["MUTATOR_BLOB"], pins["MUTATOR_SHA"]
 
 
 def sha(path):
@@ -36,7 +36,7 @@ def api(endpoint, accept="application/vnd.github+json", output=subprocess.PIPE):
                           env=dict(os.environ, GH_PROMPT_DISABLED="1"), timeout=180).stdout
 
 
-def download(endpoint, path, checksum):
+def fetch_file(endpoint, path):
     with path.open("xb") as out:
         if endpoint.startswith("https://raw.githubusercontent.com/"):
             # gh can treat binary Contents API responses as text.
@@ -45,6 +45,10 @@ def download(endpoint, path, checksum):
                            stdout=out, check=True, timeout=180)
         else:
             api(endpoint, "application/octet-stream", out)
+
+
+def download(endpoint, path, checksum):
+    fetch_file(endpoint, path)
     require(sha(path) == checksum, f"Checksum mismatch for {path.name}")
 
 
@@ -95,10 +99,6 @@ def unpack(path, folder, *, official_client=False):
     cfg.read(folder.with_name(module + ".desktop"), encoding="utf-8")
     require(cfg["Desktop Entry"]["X-KDE-Library"] == module and
             (folder / "__init__.py").is_file(), "Wrong plugin identity")
-
-
-MUTATOR_BLOB = "79e9fa69abf408b901abc9fcaacd855299b7e024"
-MUTATOR_SHA = "25fc12368f8579c3fdb6c7cb5b66027262c18301e47ddd60f1bc1d2ed9741f0c"
 
 
 def package_extra(out, name):
@@ -254,6 +254,38 @@ def prepare_plugins(root, modules, receipt, work, dist):
     return pending
 
 
+def brush_url(name, item):
+    repo = item["repo"]
+    if item["kind"] == "head":
+        revision = item["revision"]
+        require(re.fullmatch("[0-9a-f]{40}", revision), "Invalid revision")
+        return f"https://raw.githubusercontent.com/{repo}/{revision}/{quote(name)}"
+    return f"repos/{repo}/releases/assets/{int(item['asset'])}"
+
+
+def verify_brush(dest, new):
+    files = bundles["archive"](new)
+    require(not any(k.lower().endswith((".py", ".pyc", ".desktop", ".so", ".dll", ".dylib",
+                                        ".exe", ".sh", ".pyd")) for k in files), "Code in brush bundle")
+    _, index = bundles["entries"](files)
+    require(not {bundles["LINKS"], bundles["ORIGINAL"]} & files.keys(),
+            "Cannot replace shared dependencies")
+    old = bundles["archive"](dest)
+    _, previous = bundles["entries"](old)
+    require(bundles["LINKS"] not in old and
+            all(k in index for k in old if k.startswith(("paintoppresets/", "brushes/", "patterns/"))
+                and not k.endswith("/")), "Resource removal needs review")
+    md5 = bundles["M"] + "md5sum"
+    for key, entry in index.items():
+        if key == "/":
+            continue
+        # Some reviewed EO entries have stale MD5s. Only grandfather unchanged pairs.
+        if key in previous and old[key] == files[key] and previous[key].get(md5) == entry.get(md5):
+            continue
+        require(hashlib.md5(files[key], usedforsecurity=False).hexdigest()
+                == entry.get(md5), "Bad resource digest")
+
+
 def prepare_brushes(root, receipt, work):
     local = json.loads(Path("brushes.json").read_text())
     catalog = json.loads(api(REPO + "/contents/brushes.json?ref=main", "application/vnd.github.raw+json"))
@@ -279,33 +311,9 @@ def prepare_brushes(root, receipt, work):
             print("CURRENT", name)
         elif current == known.get(name, source["sha256"]):
             require(not running(), f"Close Krita and rerun Topgrade to apply {name}")
-            repo = source["repo"]
-            if source["kind"] == "head":
-                revision = item["revision"]
-                require(re.fullmatch("[0-9a-f]{40}", revision), "Invalid revision")
-                url = f"https://raw.githubusercontent.com/{repo}/{revision}/{quote(name)}"
-            else:
-                url = f"repos/{repo}/releases/assets/{int(item['asset'])}"
             new = work / name
-            download(url, new, expected)
-            files = bundles["archive"](new)
-            _, index = bundles["entries"](files)
-            require(not {bundles["LINKS"], bundles["ORIGINAL"]} & files.keys(),
-                    "Cannot replace shared dependencies")
-            old = bundles["archive"](dest)
-            _, previous = bundles["entries"](old)
-            require(bundles["LINKS"] not in old and
-                    all(k in index for k in old if k.startswith(("paintoppresets/", "brushes/", "patterns/"))
-                        and not k.endswith("/")), "Resource removal needs review")
-            md5 = bundles["M"] + "md5sum"
-            for key, entry in index.items():
-                if key == "/":
-                    continue
-                # Some reviewed EO entries have stale MD5s. Only grandfather unchanged pairs.
-                if key in previous and old[key] == files[key] and previous[key].get(md5) == entry.get(md5):
-                    continue
-                require(hashlib.md5(files[key], usedforsecurity=False).hexdigest()
-                        == entry.get(md5), "Bad resource digest")
+            download(brush_url(name, item), new, expected)
+            verify_brush(dest, new)
             pending.append((new, dest))
         else:
             print("LOCAL", name, "modified or shared bundle preserved")
