@@ -32,6 +32,12 @@ In Krita open **Tools → Scripts → Import Python Plugin**, select the ZIP, re
 
 **Trust boundary.** Plugins run with your account's permissions. Blender Layer uses Python pickle between the client and server. Only use trusted peers on a trusted machine and keep the connection on loopback. Never expose its port to an untrusted network.
 
+## Update installed resources on Windows
+
+Use the [native Windows step in Topgrade](https://github.com/nowaytouse/topgrade/blob/main/components/topgrade/profiles/windows/README.md#krita-plugins-and-brushes). Preview with `topgrade --only windows_krita_resources --windows-profile-check-only`. Close Krita and run `topgrade --only windows_krita_resources -y` to register or update installed forks and brushes. Add `"windows_krita_resources"` to the existing `profile_steps` array under `[windows]` to include it in `topgrade -y`. The separate `windows_krita_next` step updates the application.
+
+The step uses the default library at `%APPDATA%\krita` and preserves local edits. First verification downloads the corresponding release packages. No checkout, Python installation or GitHub CLI login is required.
+
 ## Update installed resources on macOS
 
 Run `cargo plugins update` from this checkout with Python 3.11+ and authenticated GitHub CLI. To include it in `topgrade -y`, copy [98-krita.toml](topgrade.d/98-krita.toml) into `~/.config/topgrade.d/` and adjust the checkout path if needed. Only use a trusted checkout. Test with `topgrade -y --only custom_commands --custom-commands "Krita Plugins and Brushes"`.

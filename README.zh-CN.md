@@ -28,6 +28,12 @@ Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部
 * `comics_preview_docker` 打开漫画项目的 `comicConfig.json`，按项目阅读方向预览双页。仅加载项目内的 KRA 页面。
 * `ai_diffusion` 提供 AI Image Diffusion 面板。维护版启动时不自动连接，默认关闭自动升级和 Civitai 查询。生成前需要自行选择服务。连接远端前先确认服务的数据处理方式。
 
+## Windows 本机更新
+
+使用 [Topgrade 的 Windows 原生步骤](https://github.com/nowaytouse/topgrade/blob/main/components/topgrade/profiles/windows/README.md#krita-plugins-and-brushes)。先运行 `topgrade --only windows_krita_resources --windows-profile-check-only` 检查，退出 Krita 后运行 `topgrade --only windows_krita_resources -y` 登记或更新已安装的维护版插件和笔刷。把 `"windows_krita_resources"` 加入现有 `[windows]` 下的 `profile_steps`，以后运行 `topgrade -y` 即可。Krita Next 应用本身由 `windows_krita_next` 单独维护。
+
+该步骤使用默认资源目录 `%APPDATA%\krita`，保留本地修改。首次核对会下载对应的发布包。运行时无需克隆本仓库、安装 Python 或登录 GitHub CLI。
+
 ## macOS 本机更新
 
 在可信的仓库根目录运行 `cargo plugins update`。需要 Python 3.11 以上和已登录的 GitHub CLI。把 [98-krita.toml](topgrade.d/98-krita.toml) 放到 `~/.config/topgrade.d/`，按需调整仓库路径后，`topgrade -y` 会自动执行该步骤。可单独运行 `topgrade -y --only custom_commands --custom-commands "Krita Plugins and Brushes"`。
