@@ -575,51 +575,54 @@ impl Render for Shelf {
 actions!(shelf, [Quit]);
 
 pub fn launch() {
-    Application::new().run(|cx| {
+    gpui_platform::application().run(|cx| {
         let bounds = Bounds::centered(None, size(px(1060.), px(735.)), cx);
-        let win = cx
-            .open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(982.), px(620.))),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some("Krita Shelf".into()),
-                        ..Default::default()
-                    }),
+        let win = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(982.), px(620.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Krita Shelf".into()),
                     ..Default::default()
-                },
-                |window, cx| {
-                    let view = cx.new(|cx| {
-                        let mut shelf = Shelf::default();
-                        shelf.start(Job::Read, cx);
-                        shelf
-                    });
-                    let handle = view.downgrade();
-                    window.on_window_should_close(cx, move |_, cx| {
-                        handle
-                            .upgrade()
-                            .is_none_or(|v| !v.read(cx).busy.as_ref().is_some_and(Job::writes))
-                    });
-                    view
-                },
-            )
-            .expect("open Krita Shelf");
+                }),
+                ..Default::default()
+            },
+            |window, cx| {
+                let view = cx.new(|cx| {
+                    let mut shelf = Shelf::default();
+                    shelf.start(Job::Read, cx);
+                    shelf
+                });
+                let handle = view.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    handle
+                        .upgrade()
+                        .is_none_or(|v| !v.read(cx).busy.as_ref().is_some_and(Job::writes))
+                });
+                let shelf = view.clone();
+                cx.on_action(move |_: &Quit, cx| {
+                    if !shelf.read(cx).busy.as_ref().is_some_and(Job::writes) {
+                        cx.quit();
+                    }
+                });
+                view
+            },
+        );
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-w", Quit, None),
         ]);
-        let shelf = win.entity(cx).expect("Krita Shelf view");
         #[cfg(target_os = "macos")]
         cx.set_menus(vec![Menu {
             name: "Krita Shelf".into(),
             items: vec![MenuItem::action("退出 Krita Shelf", Quit)],
+            disabled: false,
         }]);
-        cx.on_action(move |_: &Quit, cx| {
-            if !shelf.read(cx).busy.as_ref().is_some_and(Job::writes) {
-                cx.quit();
-            }
-        });
-        cx.on_window_closed(|cx| cx.quit()).detach();
-        cx.activate(true);
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        cx.spawn(async move |cx| {
+            win.await.expect("open Krita Shelf");
+            cx.update(|cx| cx.activate(true));
+        })
+        .detach();
     });
 }
