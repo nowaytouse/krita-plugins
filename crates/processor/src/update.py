@@ -264,63 +264,133 @@ def brush_url(name, item):
 
 
 def verify_brush(dest, new):
+    old = bundles["read_source"](dest, False)
     files = bundles["archive"](new)
-    require(not any(k.lower().endswith((".py", ".pyc", ".desktop", ".so", ".dll", ".dylib",
-                                        ".exe", ".sh", ".pyd")) for k in files), "Code in brush bundle")
-    _, index = bundles["entries"](files)
-    require(not {bundles["LINKS"], bundles["ORIGINAL"]} & files.keys(),
-            "Cannot replace shared dependencies")
-    old = bundles["archive"](dest)
-    _, previous = bundles["entries"](old)
-    require(bundles["LINKS"] not in old and
-            all(k in index for k in old if k.startswith(("paintoppresets/", "brushes/", "patterns/"))
-                and not k.endswith("/")), "Resource removal needs review")
-    md5 = bundles["M"] + "md5sum"
-    for key, entry in index.items():
-        if key == "/":
-            continue
-        # Some reviewed EO entries have stale MD5s. Only grandfather unchanged pairs.
-        if key in previous and old[key] == files[key] and previous[key].get(md5) == entry.get(md5):
-            continue
-        require(hashlib.md5(files[key], usedforsecurity=False).hexdigest()
-                == entry.get(md5), "Bad resource digest")
+    bundles["validate_resources"](files, old)
+    return files.keys() - old.keys()
+
+
+SHIPPED = Path("/Applications/krita.app/Contents/Resources/krita/bundles")
 
 
 def prepare_brushes(root, receipt, work):
     local = json.loads(Path("brushes.json").read_text())
     catalog = json.loads(api(REPO + "/contents/brushes.json?ref=main", "application/vnd.github.raw+json"))
     known = receipt.setdefault("brushes", {})
-    pending = []
+    incoming = work.parent / "incoming"
+    require(not incoming.is_symlink(), "Invalid brush inbox")
+    offered = {p.name: p for p in incoming.glob("*.bundle") if (root / p.name).is_file()}
+    pool = root / bundles["POOL"]
+    require(pool.name not in offered, "Supply complete preset bundles, never a replacement pool")
+    before, replacements, additions = {}, {}, set()
     manual = 0
-    for name, source in local.items():
-        if source["kind"] == "manual":
-            manual += (root / name).is_file()
-            continue
+    for name in sorted(local.keys() | offered.keys()):
         require(Path(name).name == name and name.endswith(".bundle"), "Invalid brush name")
         dest = root / name
         if not dest.exists():
             continue
+        source = local.get(name, {"kind": "manual"})
+        kind = source["kind"]
+        new = work / name
+        if kind == "manual" and name not in offered:
+            manual += 1
+            continue
         current = sha(dest)
-        item = catalog.get(name)
-        if not item or (item["kind"], item.get("repo")) != (source["kind"], source["repo"]):
-            print("REVIEW", name, "source or filename changed")
-            continue
-        expected = item["sha256"]
-        require(re.fullmatch("[0-9a-f]{64}", expected), "Bad brush digest")
-        if current == expected:
-            print("CURRENT", name)
-        elif current == known.get(name, source["sha256"]):
+        if name in offered:
+            supplied = offered[name]
+            expected = sha(supplied)
+            consumed = receipt.setdefault("incoming", {})
+            if consumed.get(name) == expected:
+                if kind == "manual":
+                    continue
+            else:
+                require(not running(), "Close Krita to import brush updates")
+                shutil.copyfile(supplied, new)
+                consumed[name] = expected
+        if not new.exists():
+            if kind == "shipped":
+                shipped = SHIPPED / name
+                expected = sha(shipped)
+            else:
+                item = catalog.get(name)
+                fields = ("kind", "repo", "url", "download", "member")
+                require(item and all(item.get(k) == source.get(k) for k in fields),
+                        f"Unexpected brush source: {name}")
+                expected = item["sha256"]
+                require(re.fullmatch("[0-9a-f]{64}", expected), "Bad brush digest")
+            if kind == "web":
+                content = bundles["content_id"](bundles["read_source"](dest, False))
+                if content == item["content"]:
+                    known[name] = current
+                    print("CURRENT", name, "(verified contents)")
+                    continue
+                if content == source["content"]:
+                    known[name] = current
+            elif current == expected:
+                known[name] = current
+                print("CURRENT", name)
+                continue
+            if current != known.get(name, source["sha256"]):
+                print("LOCAL", name, "modified bundle preserved")
+                continue
             require(not running(), f"Close Krita and rerun Topgrade to apply {name}")
-            new = work / name
-            download(brush_url(name, item), new, expected)
-            verify_brush(dest, new)
-            pending.append((new, dest))
-        else:
-            print("LOCAL", name, "modified or shared bundle preserved")
+            if kind == "shipped":
+                subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
+                                SHIPPED.parents[3]], check=True)
+                shutil.copyfile(shipped, new)
+            elif kind == "web":
+                bundles["fetch_web"](source, new, work)
+                require(bundles["content_id"](bundles["archive"](new)) == item["content"],
+                        f"Unexpected bundle contents: {name}")
+            else:
+                download(brush_url(name, item), new, expected)
+        require(sha(new) == expected, f"Changed download: {name}")
+        if current == expected:
             continue
-        known[name] = expected
-    print(f"Manual sources excluded: {manual}")
-    return pending
+        for key in verify_brush(dest, new):
+            if "/" not in key or key.endswith("/") or key.startswith("META-INF/"):
+                continue
+            alias = (key.split("/")[0].casefold(), Path(key).name.casefold())
+            require(alias not in additions and not (root / key).exists(),
+                    f"New resource shadows another brush: {key}")
+            additions.add(alias)
+        before[name] = current
+        replacements[name] = new
+    print(f"Manual sources without a local update: {manual}")
+    if additions:
+        for kind in {kind for kind, _ in additions}:
+            require(not any((kind, p.name.casefold()) in additions for p in (root / kind).rglob("*")),
+                    f"New resource collides with loose {kind}")
+        for pack in root.glob("*.bundle"):
+            with ZipFile(pack, metadata_encoding="utf-8") as archive:
+                require(not additions.intersection((k.split("/")[0].casefold(), Path(k).name.casefold())
+                                                   for k in archive.namelist()),
+                        f"New resource collides with {pack.name}")
+    if replacements and pool.exists():
+        members = bundles["rebuild_sources"](root, [])
+        updates = [replacements[p.name] for p in members if p.name in replacements]
+        if updates:
+            # Capture every input before rebuilding. Never discard an unreferenced local asset.
+            for path in [pool, *members]:
+                before.setdefault(path.name, sha(path))
+            staged = work / "rebuilt"
+            bundles["build"](staged, bundles["rebuild_sources"](root, updates), False)
+            for path in [pool, *members]:
+                result = staged / path.name
+                if path == pool:
+                    original, rebuilt = bundles["archive"](path), bundles["archive"](result)
+                    require(all(rebuilt.get(k) == v for k, v in original.items()
+                                if k != bundles["MANIFEST"]), "Existing shared asset changed")
+                else:
+                    expected = bundles["read_source"](replacements.get(path.name, path), False)
+                    require(bundles["read_source"](result, True) == expected, "Preset rebuild mismatch")
+                if sha(result) != before[path.name]:
+                    replacements[path.name] = result
+                else:
+                    replacements.pop(path.name, None)
+    for name, path in replacements.items():
+        known[name] = sha(path)
+    return [(p, root / name) for name, p in replacements.items()], before
 
 
 def update(root, modules):
@@ -339,7 +409,8 @@ def update(root, modules):
         original = json.loads(record.read_text()) if record.exists() else {}
         receipt = copy.deepcopy(original)
         pending = prepare_plugins(root, modules, receipt, work, Path("target/dist"))
-        pending += prepare_brushes(root, receipt, work)
+        brushes, before = prepare_brushes(root, receipt, work)
+        pending += brushes
         if running():
             if pending:
                 raise RuntimeError("Krita is open. Close it and rerun Topgrade to apply pending updates.")
@@ -350,13 +421,16 @@ def update(root, modules):
         new.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
         if pending:
             def verify(expected):
+                if expected is original:
+                    for name, checksum in before.items():
+                        require(sha(root / name) == checksum, f"Brush changed during update: {name}")
+                elif brushes and (root / bundles["POOL"]).exists():
+                    bundles["verify_library"](root)
                 for _, dest in pending:
                     name = dest.name
                     if dest.parent == root:
-                        baseline = expected.get("brushes", {}).get(name)
-                        if not baseline:
-                            baseline = json.loads(Path("brushes.json").read_text())[name]["sha256"]
-                        require(sha(dest) == baseline, f"Brush changed during update: {name}")
+                        if expected is receipt:
+                            require(sha(dest) == receipt["brushes"][name], f"Brush readback failed: {name}")
                     elif dest.suffix != ".desktop":
                         require(fingerprint(dest) == expected["plugins"][name]["files"],
                                 f"Plugin changed during update: {name}")

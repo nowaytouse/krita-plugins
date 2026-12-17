@@ -38,7 +38,7 @@ Run `cargo plugins update` from this checkout with Python 3.11+ and authenticate
 
 The first run recognizes installed copies matching the latest published fork. Later runs check installed file hashes, GitHub asset digests and SHA256SUMS. Only newer fork releases can replace recognized plugins. Unknown versions and edits stay local. Missing plugins stay uninstalled.
 
-For installed GitHub brushes, the local catalog selects sources and the verified main branch supplies new checksums. Automatic replacement requires the same name and repository and keeps all preset, brush and pattern paths. Manual sources and split packs are excluded. Close Krita before applying updates. Pending changes while open return a nonzero status. A failed replacement rolls back. After a hard interruption, inspect `pending-update` in the adjacent `krita-plugin-maintenance` directory before continuing.
+The updater checks installed bundles by exact name. Local pins select the download location and main supplies the verified checksums. Four bundled resources follow the installed /Applications/krita.app after signature verification. A replacement must preserve existing presets, tips, patterns and tags. New resources must not shadow installed assets. Close Krita before applying updates. Pending changes while open return a nonzero status. A failed replacement rolls back. After a hard interruption, inspect `pending-update` in the adjacent `krita-plugin-maintenance` directory before continuing.
 
 Registered development builds show `LOCAL FORK` until their first release. Missing previously released assets stop the update. The supplemental KDE Mutator and AI Diffusion checks track a source blob and a release asset respectively. A replacement under an existing release tag blocks promotion.
 
@@ -60,7 +60,7 @@ python3 tests/packages.py
 
 ### Automatic releases
 
-[Track plugin updates](../../actions/workflows/upstream.yml) runs daily at 02:27 UTC and on dispatch from main. It follows six Git branches, the KDE Mutator blob, the official AI Diffusion client and five GitHub brush sources. It replays patches with a three-way merge, keeps UI Redesign on its Qt 6 fork base and checks releases for replacements. Manual or renamed brush packs require a source decision.
+[Track plugin updates](../../actions/workflows/upstream.yml) runs daily at 02:27 UTC and on dispatch from main. It follows six Git branches, the KDE Mutator blob, the official AI Diffusion client, five GitHub brush sources and 18 public author downloads. It replays patches with a three-way merge, keeps UI Redesign on its Qt 6 fork base and checks releases for replacements. Manual or renamed brush packs require a source decision.
 
 Changes trigger processor and transaction tests, Python compilation, license and fork checks, a pinned Krita 6 ZIP importer and an isolated canvas callback test. These checks cannot prove interactive behavior or detect every unsafe upstream change. New upstream code is trusted after automated checks. Only enable plugins from sources you trust.
 
@@ -78,7 +78,13 @@ The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream lic
 
 Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. Inspection is read-only. Only the separate `update` command replaces recognized installed brush bundles. For new sources, verify licenses, dependencies and strokes in an isolated library before adding them. Keep tilt and handedness variants separate.
 
+Author downloads track a specific URL and optional ZIP member. New filenames or download locations need verification. The daily workflow reports unavailable sources and retains their pins while processing other updates. Local checks return a failure for unresolved downloads. Split packs are recognized by reconstructed contents. Some original manifests list missing resources, so locally repaired copies are kept and new incomplete updates are rejected.
+
+For gated or unverified sources put a complete, legally obtained same-name `.bundle` in `~/Library/Application Support/krita-plugin-maintenance/incoming/`. The next update checks it locally. It never installs unknown names, deletes input files or reapplies the same accepted content.
+
 ### Local brush libraries
+
+When a managed pack receives a compatible update, the updater stages the whole shared library, reconstructs every pack and compares every member before replacing changed files. Existing shared assets must survive. A failed readback rolls back the set and receipt. The following commands also support initial setup and independent exports.
 
 Use Python 3.11+ with the CLI. Use a fresh output directory outside Krita's resource folder.
 

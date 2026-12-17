@@ -7,6 +7,16 @@ use std::{collections::BTreeMap, fs, path::Path, process::Command};
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Source {
+    Web {
+        url: String,
+        download: String,
+        member: String,
+        content: String,
+        sha256: String,
+    },
+    Shipped {
+        sha256: String,
+    },
     Head {
         repo: String,
         revision: String,
@@ -40,7 +50,10 @@ struct Asset {
 impl Source {
     fn digest(&self) -> Option<&str> {
         match self {
-            Self::Head { sha256, .. } | Self::Release { sha256, .. } => Some(sha256),
+            Self::Head { sha256, .. }
+            | Self::Release { sha256, .. }
+            | Self::Web { sha256, .. }
+            | Self::Shipped { sha256 } => Some(sha256),
             Self::Manual { sha256, .. } => sha256.as_deref(),
         }
     }
@@ -52,6 +65,26 @@ impl Source {
             );
         }
         let repo = match self {
+            Self::Web {
+                url,
+                download,
+                member,
+                content,
+                ..
+            } => {
+                ensure!(
+                    url.starts_with("https://")
+                        && download.starts_with("https://")
+                        && !member.starts_with('/')
+                        && !member.contains(['\\', ':'])
+                        && !member.split('/').any(|p| p == "..")
+                        && content.len() == 64
+                        && content.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "invalid web source"
+                );
+                return Ok(());
+            }
+            Self::Shipped { .. } => return Ok(()),
             Self::Head { repo, revision, .. } => {
                 commit(revision)?;
                 repo
@@ -95,11 +128,16 @@ impl Source {
                         .iter()
                         .any(|a| a.id == *asset && a.name == name))
             }
-            Self::Manual { .. } => bail!("manual source"),
+            _ => bail!("not a GitHub source"),
         }
     }
     fn check(&self, name: &str) -> Result<()> {
         let path = match self {
+            Self::Web { .. } => return Ok(()), // Checked together to reuse multi-pack downloads.
+            Self::Shipped { .. } => {
+                println!("SHIPPED {name} (checked with the installed app during update)");
+                return Ok(());
+            }
             Self::Head { repo, .. } => format!("repos/{repo}/commits/HEAD"),
             Self::Release { repo, .. } => format!("repos/{repo}/releases/latest"),
             Self::Manual { url, note, .. } => {
@@ -194,6 +232,21 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         [] => println!("{} brush entries validated", catalog.len()),
         [flag] if flag == "--check" => {
             let mut errors = 0;
+            if catalog.values().any(|s| matches!(s, Source::Web { .. }))
+                && !Command::new(if cfg!(windows) { "python" } else { "python3" })
+                    .args([
+                        "-I",
+                        "-B",
+                        "-c",
+                        include_str!("bundles.py"),
+                        "check-web",
+                        "brushes.json",
+                    ])
+                    .status()?
+                    .success()
+            {
+                errors += 1;
+            }
             for (n, s) in &catalog {
                 if let Err(e) = s.check(n) {
                     eprintln!("{n}: {e:#}");

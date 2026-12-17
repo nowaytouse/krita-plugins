@@ -1,6 +1,9 @@
 """Smoke test the shipped CLI with synthetic, local-only resources."""
 import hashlib
 import json
+import os
+import runpy
+from unittest.mock import patch
 import sqlite3
 from pathlib import Path
 import subprocess
@@ -82,6 +85,91 @@ with tempfile.TemporaryDirectory() as td:
     (out/"brushes").mkdir()
     (out/"brushes"/"loose.gbr").write_bytes(b"tip")
     run("verify", out)
+    update = runpy.run_path("crates/processor/src/update.py")["update"]
+    scope = update.__globals__
+    bundle = scope["bundles"]
+    pins = {a.name: {"kind": "web", "url": "https://example.test", "member": "",
+                    "download": "https://file.garden/sample", "sha256": scope["sha"](a),
+                    "content": bundle["content_id"](read(a))}}
+    (root/"brushes.json").write_text(json.dumps(pins))
+    original = {path.name: path.read_bytes() for path in out.glob("*.bundle")}
+    replacement = read(a)
+    added = "brushes/extra.png"
+    replacement[added] = b"another tip"
+    doc = ET.fromstring(replacement[MANIFEST])
+    ET.SubElement(doc, M+"file-entry", {M+"full-path": added,
+                  M+"md5sum": hashlib.md5(replacement[added]).hexdigest()})
+    replacement[MANIFEST] = ET.tostring(doc)
+    source = root/"source.bundle"
+    write(source, replacement)
+    # A failed variant cannot move its siblings. The ZIP is fetched once.
+    two = {p.name: dict(pins[a.name], member=p.name) for p in (a, b)}
+    def fetch(args, **_):
+        write(Path(args[args.index("-o") + 1]), {a.name: source.read_bytes()})
+        return subprocess.CompletedProcess(args, 0)
+    with patch("subprocess.run", side_effect=fetch) as curl:
+        changed = []
+        with patch("builtins.print") as warning:
+            assert set(bundle["check_web"](two, changed)) == {a.name, b.name}
+            assert "Keeping pins" in warning.call_args.args[0]
+        assert not changed and curl.call_count == 1
+        assert two[a.name]["sha256"] == pins[a.name]["sha256"]
+        assert not bundle["check_web"]({a.name: two[a.name]}, changed)
+        assert changed == [a.name]
+    remote = {a.name: dict(pins[a.name], sha256=scope["sha"](source),
+                           content=bundle["content_id"](replacement))}
+    cwd = Path.cwd()
+    try:
+        os.chdir(root)
+        with patch.dict(scope, prepare_plugins=lambda *_: [], running=lambda: False,
+                        api=lambda *_: json.dumps(remote)), patch.dict(
+                bundle, fetch_web=lambda _, dest, cache: dest.write_bytes(source.read_bytes())):
+            record = root/"krita-plugin-maintenance"/"installed.json"
+            with patch.dict(scope, running=lambda: True):
+                try:
+                    update(out, [])
+                    raise AssertionError("Updated while open")
+                except ValueError:
+                    pass
+            check = bundle["verify_library"]
+            def fail_after_swap(folder):
+                check(folder)
+                if added in read(folder/POOL):
+                    raise ValueError("synthetic post-install failure")
+            with patch.dict(bundle, verify_library=fail_after_swap):
+                try:
+                    update(out, [])
+                    raise AssertionError("Failed readback accepted")
+                except ValueError as error:
+                    assert "synthetic" in str(error), error
+            assert not record.exists()
+            assert original == {p.name: p.read_bytes() for p in out.glob("*.bundle")}
+            update(out, [])
+            assert read(out/POOL)[added] == replacement[added]
+            assert bundle["read_source"](out/a.name, True) == replacement
+            assert bundle["read_source"](out/b.name, True) == read(joined/b.name)
+            before_inbox = (out/b.name).read_bytes()
+            unchanged = (out/POOL).stat().st_ino
+            update(out, [])
+            assert unchanged == (out/POOL).stat().st_ino
+            incoming = record.parent/"incoming"
+            incoming.mkdir()
+            write(incoming/b.name, {**read(joined/b.name), PRESET: b"wrong"})
+            try:
+                update(out, [])
+                raise AssertionError("Changed existing preset accepted")
+            except ValueError:
+                pass
+            assert bundle["read_source"](out/b.name, True) == read(joined/b.name)
+            assert (out/b.name).read_bytes() == before_inbox
+            more = {**read(joined/b.name), "meta.xml": b"<meta/>"}
+            write(incoming/b.name, more)
+            update(out, [])
+            assert bundle["read_source"](out/b.name, True) == more
+            assert bundle["read_source"](out/a.name, True) == replacement
+            assert (incoming/b.name).exists()
+    finally:
+        os.chdir(cwd)
     (out/a.name).rename(root/"missing")
     run("verify", out, fail=True)
     (root/"missing").rename(out/a.name)

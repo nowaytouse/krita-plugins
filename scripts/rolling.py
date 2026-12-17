@@ -153,8 +153,9 @@ def extras(changed):
 
 def brushes(changed):
     catalog = json.loads(Path("brushes.json").read_text())
+    deferred = u["bundles"]["check_web"](catalog, changed)
     for name, source in catalog.items():
-        if source["kind"] == "manual":
+        if source["kind"] not in ("head", "release"):
             continue
         repo = source["repo"]
         if source["kind"] == "head":
@@ -188,6 +189,7 @@ def brushes(changed):
         print("Verified", name)
     if catalog != json.loads(Path("brushes.json").read_text()):
         save("brushes.json", catalog)
+    return deferred
 
 
 def save(path, obj):
@@ -222,11 +224,17 @@ def main():
         print("Retry publication of", tag)
     else:
         changed = []
+        deferred = []
         for step in (plugins, extras, brushes):
             print("Checking", step.__name__, flush=True)
-            step(changed)
+            deferred.extend(step(changed) or [])
+        if deferred:
+            print("Deferred author downloads:", *deferred)
+            if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+                with open(summary, "a") as report:
+                    print("Unverified brush sources kept at their previous pins:", *deferred, file=report)
         if not changed:
-            print("All tracked sources current")
+            print("No updates to publish" if deferred else "All tracked sources current")
             return
         tag = "v" + bump(current, changed)
         print("Verified source changes for", tag, *changed)

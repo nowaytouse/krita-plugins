@@ -38,6 +38,129 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def content_id(files):
+    # Independent of the ZIP compressor and of split vs. standalone storage.
+    return digest(json.dumps({k: digest(v) for k, v in files.items()}, sort_keys=True).encode())
+
+
+def fetch_web(source, dest, cache):
+    import html
+    import re
+    import subprocess
+    from urllib.parse import urlsplit
+
+    def fetch(url, target, limit):
+        result = subprocess.run(["curl", "-q", "--proto", "=https", "-fsSL", "--retry", "1",
+                                 "--max-redirs", "6", "--max-time", "90", "--max-filesize", str(limit),
+                                 "-o", str(target), url], timeout=190)
+        require(result.returncode == 0, f"Author download failed ({result.returncode})")
+
+    url = source["download"]
+    require(urlsplit(url).netloc in {"www.peppercarrot.com", "file.garden", "www.dropbox.com",
+                                    "gitlab.com", "drive.usercontent.google.com", "files.kde.org"}, "Unknown host")
+    cached = cache / digest(url.encode())
+    if not cached.exists():
+        if url.startswith("https://www.dropbox.com/scl/"):
+            # Resolve the public link at the author's post. Never store share keys.
+            require(source["url"].startswith("https://krita-artists.org/t/"), "Unexpected post")
+            page = cache / "topic.html"
+            fetch(source["url"], page, 5_000_000)
+            links = re.findall(r'href="([^"]+)"', html.unescape(page.read_text()))
+            url = next(x for x in links if x.startswith(url + "?")).replace("dl=0", "dl=1")
+        tmp = cached.with_suffix(".part")
+        fetch(url, tmp, 256 * 1024**2)
+        tmp.rename(cached)
+    member = source["member"]
+    if member:
+        with ZipFile(cached) as z:
+            require(z.namelist().count(member) == 1 and member.endswith(".bundle")
+                    and z.getinfo(member).file_size <= 128 * 1024**2, "Unexpected bundle member")
+            data = z.read(member)
+    else:
+        data = cached.read_bytes()
+    with dest.open("xb") as out:
+        out.write(data)
+    return digest(data)
+
+
+def check_web(catalog, changed=None):
+    from concurrent.futures import ThreadPoolExecutor
+
+    groups = {}
+    for name, source in catalog.items():
+        if source["kind"] == "web":
+            groups.setdefault(source["download"], []).append((name, source))
+
+    def inspect(group):
+        # Download a multi-variant ZIP just once. Promote its variants together.
+        proposals = {}
+        with tempfile.TemporaryDirectory() as td:
+            for name, source in group:
+                path = Path(td) / digest(name.encode())
+                checksum = fetch_web(source, path, Path(td))
+                if checksum == source["sha256"]:
+                    continue
+                files = archive(path)
+                validate_resources(files)
+                proposals[name] = dict(source, sha256=checksum, content=content_id(files))
+        return proposals
+
+    problems = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [(group, pool.submit(inspect, group)) for group in groups.values()]
+        for group, job in jobs:
+            try:
+                proposals = job.result()
+            except Exception as exc:
+                names = [n for n, _ in group]
+                problems.extend(names)
+                print(f"::warning::Unverified author bundles {names} ({type(exc).__name__}). Keeping pins.")
+                continue
+            for name, _ in group:
+                if name not in proposals:
+                    print("UNCHANGED", name)
+                elif changed is None:
+                    problems.append(name)
+                else:
+                    catalog[name] = proposals[name]
+                    changed.append(name)
+                    print("UPDATED source", name)
+    if changed is None:
+        require(not problems, f"Check author sources: {problems}")
+    return problems
+
+
+def validate_resources(files, old=None):
+    require(not any(k.lower().endswith((".py", ".pyc", ".desktop", ".so", ".dll", ".dylib",
+                                        ".exe", ".sh", ".pyd")) for k in files), "Code in brush bundle")
+    require(not {LINKS, ORIGINAL} & files.keys(), "Expected a complete standalone bundle")
+    _, index = entries(files)
+    previous = entries(old)[1] if old else {}
+    for key in files:
+        if key.startswith(("paintoppresets/", "patterns/", "brushes/")) and not key.endswith("/"):
+            require(key in index or (old and old.get(key) == files[key]), "Unindexed brush resource")
+    if not old or any(k.startswith("paintoppresets/") for k in previous):
+        require(any(k.startswith("paintoppresets/") for k in index), "No presets in update")
+    md5 = M + "md5sum"
+    for key, entry in index.items():
+        if key == "/":
+            continue
+        # Some EO entries have stale MD5s. Only grandfather unchanged pairs.
+        if key in previous and old[key] == files[key] and previous[key].get(md5) == entry.get(md5):
+            continue
+        require(hashlib.md5(files[key], usedforsecurity=False).hexdigest() == entry.get(md5),
+                "Bad resource digest")
+    for key, data in (old or {}).items():
+        if "/" in key and not key.startswith("META-INF/") and not key.endswith("/"):
+            require(files.get(key) == data and (key not in previous or key in index),
+                    f"Existing brush resource changed or removed: {key}")
+    if old:
+        def tags(data):
+            return {(entry.get(PATH), tag.text) for entry in entries(data)[0]
+                    for tag in entry.findall(M+"tags/"+M+"tag")}
+        require(tags(old) <= tags(files), "Existing resource tag removed")
+
+
 def archive(path):
     require(path.is_file() and not path.is_symlink(), f"Invalid source {path.name}")
     with ZipFile(path, metadata_encoding="utf-8") as z:
@@ -214,6 +337,9 @@ def rebuild_sources(folder, replacements):
 
 if __name__ == "__main__":
     mode, out, *inputs = sys.argv[1:]
+    if mode == "check-web":
+        check_web(json.loads(Path(out).read_text()))
+        sys.exit(0)
     if mode == "verify" and not inputs:
         verify_library(Path(out))
         sys.exit(0)

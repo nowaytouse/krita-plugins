@@ -14,15 +14,21 @@ bundles = scope["bundles"]
 name = "sample.bundle"
 
 
-def pack(path, body, md5=None):
+def pack(path, body, md5=None, add=False):
     md5 = md5 or hashlib.md5(body, usedforsecurity=False).hexdigest()
     with ZipFile(path, "w") as z:
         z.writestr("mimetype", bundles["MEDIA"])
         z.writestr("paintoppresets/test.kpp", body)
+        extra = ""
+        if add:
+            z.writestr("paintoppresets/other.kpp", b"new")
+            checksum = hashlib.md5(b"new").hexdigest()
+            extra = f'<m:file-entry m:full-path="paintoppresets/other.kpp" m:md5sum="{checksum}"/>'
         z.writestr("META-INF/manifest.xml", f"""
             <m:manifest xmlns:m="{bundles['NS']}">
               <m:file-entry m:full-path="/"/>
               <m:file-entry m:full-path="paintoppresets/test.kpp" m:md5sum="{md5}"/>
+              {extra}
             </m:manifest>""")
     return scope["sha"](path)
 
@@ -109,6 +115,9 @@ with tempfile.TemporaryDirectory() as td, patch.dict(scope, api=api, running=lam
         rejected()
         assert py.read_text() == "version = 1"
         item["sha256"] = pack(Path("new.bundle"), b"new")
+        rejected()  # A valid digest cannot authorize changing a brush stroke.
+        assert py.read_text() == "version = 1"
+        item["sha256"] = pack(Path("new.bundle"), b"old", add=True)
         with patch.dict(scope, sha=lambda p: "0"*64):
             rejected()
         assert py.read_text() == "version = 1"
