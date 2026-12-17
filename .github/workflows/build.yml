@@ -15,6 +15,38 @@ permissions:
   contents: read
 
 jobs:
+  shelf:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo clippy --locked --features store --all-targets -- -D warnings
+      - run: cargo test --locked --features store --bin krita-shelf
+      - if: runner.os == 'macOS'
+        run: |
+          sh scripts/build-shelf.sh
+          python3 -I -B tests/shelf.py
+      - if: runner.os == 'Windows'
+        run: |
+          ./scripts/build-shelf.ps1
+          python -I -B tests/shelf.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: Krita-Shelf-Windows
+          path: target/Krita Shelf/
+          if-no-files-found: error
+          retention-days: 7
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -38,6 +70,7 @@ jobs:
           cargo plugins brushes
           python3 tests/bundles.py
           python3 -I -B tests/update.py
+          python3 -I -B tests/shelf.py
           python3 -I -B tests/rolling.py
       - name: Package both channels and fetch the pinned Krita 6 importer
         if: github.event_name != 'schedule' || steps.prepare.outputs.tag

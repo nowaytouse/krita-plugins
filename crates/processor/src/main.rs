@@ -319,8 +319,12 @@ fn build(specs: &Catalog, out: &Path, extras: &[&str]) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
+        println!("cargo plugins inventory [--online] | install MODULE | update [MODULE]");
         println!(
-            "cargo plugins <check|sync|package> [module]\ncargo plugins update: maintain installed macOS forks and reviewed brushes\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins brushes split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
+            "cargo plugins enable|disable|uninstall|restore MODULE | repair | resume | diagnose | export | import"
+        );
+        println!(
+            "cargo plugins <check|sync|package> [module]\ncargo plugins update: maintain installed forks and reviewed brushes\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins brushes split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
         );
         return Ok(());
     }
@@ -337,12 +341,52 @@ fn main() -> Result<()> {
     for (name, p) in &catalog {
         p.validate(name).with_context(|| name.clone())?;
     }
-    if args == ["update"] {
-        ensure!(cfg!(target_os = "macos"), "update requires macOS");
-        let status = Command::new("python3")
-            .args(["-I", "-B", "crates/processor/src/update.py"])
-            .args(EXTRAS)
-            .args(catalog.keys())
+    let mode = args[0].as_str();
+    let single = matches!(
+        mode,
+        "install" | "enable" | "disable" | "uninstall" | "restore"
+    ) || (mode == "update" && args.len() == 2);
+    if single
+        || matches!(
+            mode,
+            "update" | "inventory" | "repair" | "resume" | "diagnose" | "export" | "import"
+        )
+    {
+        ensure!(
+            cfg!(any(target_os = "macos", windows)),
+            "Krita maintenance requires macOS or Windows"
+        );
+        let mut cmd = Command::new(if cfg!(windows) {
+            "python.exe"
+        } else {
+            "python3"
+        });
+        cmd.args(["-X", "utf8", "-I", "-B", "crates/processor/src/update.py"]);
+        if single {
+            let name = args.get(1).context("expected plugin name")?;
+            ensure!(
+                catalog.contains_key(name) || EXTRAS.contains(&name.as_str()),
+                "unknown plugin"
+            );
+            cmd.arg(format!("--{}", args[0])).arg(name);
+        } else {
+            if args[0] == "inventory" {
+                ensure!(
+                    args.len() == 1 || args[1] == "--online",
+                    "expected inventory [--online]"
+                );
+                cmd.arg(if args.len() == 1 {
+                    "--inventory"
+                } else {
+                    "--online"
+                });
+            } else if mode != "update" {
+                ensure!(args.len() == 1, "unexpected arguments");
+                cmd.arg(format!("--{mode}"));
+            }
+            cmd.args(EXTRAS).args(catalog.keys());
+        }
+        let status = cmd
             .status()
             .context("running the Krita 6 updater with Python 3.11+")?;
         ensure!(status.success(), "Krita resources update incomplete");

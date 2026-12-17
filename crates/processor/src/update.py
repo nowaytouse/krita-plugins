@@ -1,7 +1,6 @@
 """Maintain installed Krita 6 resources from verified releases. Never load a plugin."""
 import configparser
 import copy
-import fcntl
 import hashlib
 import json
 import os
@@ -16,6 +15,9 @@ from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 bundles = runpy.run_path(str(Path(__file__).with_name("bundles.py")))
+manage = runpy.run_path(str(Path(__file__).with_name("management.py")))
+plain = manage["plain"]
+WIN = manage["WIN"]
 require = bundles["require"]
 REPO = "repos/nowaytouse/krita-plugins"
 AI_REPO = "repos/Acly/krita-ai-diffusion"
@@ -53,10 +55,10 @@ def download(endpoint, path, checksum):
 
 
 def fingerprint(folder):
-    require(folder.is_dir() and not folder.is_symlink(), "Invalid plugin directory")
+    require(folder.is_dir() and plain(folder), "Invalid plugin directory")
     files = {}
     for path in folder.rglob("*"):
-        require(not path.is_symlink(), "Plugin contains a symlink")
+        require(plain(path), "Plugin contains a link")
         if path.is_dir() or (path.parent.name == "__pycache__" and path.suffix == ".pyc"):
             continue
         name = path.relative_to(folder).as_posix()
@@ -157,6 +159,11 @@ def prepare_client(module):
 
 
 def running():
+    if WIN:
+        exe = Path(os.environ["SystemRoot"])/"System32/tasklist.exe"
+        result = subprocess.run([exe, "/FI", "IMAGENAME eq krita.exe", "/FO", "CSV", "/NH"],
+                                capture_output=True, check=True, timeout=15)
+        return b'"krita.exe"' in result.stdout.lower()
     status = subprocess.run(["/usr/bin/pgrep", "-xi", "krita"], stdout=subprocess.DEVNULL).returncode
     require(status in (0, 1), "Cannot determine Krita status")
     return status == 0
@@ -186,13 +193,25 @@ def replace(pairs, backup, verify):
     shutil.rmtree(backup)
 
 
-def prepare_plugins(root, modules, receipt, work, dist):
+def version_parts(value):
+    if isinstance(value, str):
+        require(re.fullmatch(r"\d+\.\d+\.\d+", value), "Invalid Windows receipt version")
+        return list(map(int, value.split(".")))
+    return value or []
+
+
+def latest_release(receipt):
     release = json.loads(api(REPO + "/releases/latest"))
     tag = release["tag_name"]
     require(re.fullmatch(r"v\d+\.\d+\.\d+", tag), "Unexpected release tag")
     version = list(map(int, tag[1:].split(".")))
-    require(version >= receipt.get("version", []), "Refusing an older release")
+    require(version >= version_parts(receipt.get("version")), "Refusing an older release")
     assets = {a["name"]: a for a in release["assets"]}
+    return tag, version, assets
+
+
+def prepare_plugins(root, modules, receipt, work, dist, *, install=False):
+    tag, version, assets = latest_release(receipt)
 
     def asset(name):
         item = assets[name]
@@ -210,12 +229,16 @@ def prepare_plugins(root, modules, receipt, work, dist):
     pending = []
     for module in modules:
         dest = root / "pykrita" / module
-        if not os.path.lexists(dest):
+        if install:
+            require(not os.path.lexists(dest) and not os.path.lexists(dest.parent / (module + ".desktop")),
+                    "Plugin or desktop entry already exists")
+        elif not os.path.lexists(dest):
             continue
         name = module + "-fork.zip"
         if name not in assets:
+            require(not install, f"No published fork for {module}")
             previous = plugins.get(module)
-            require(not previous or previous.get("version") == [0, 0, 0],
+            require(not previous or version_parts(previous.get("version")) == [0, 0, 0],
                     f"Missing previously released fork: {module}")
             if previous and previous["files"] == fingerprint(dest):
                 print("LOCAL FORK", module, "awaiting first release")
@@ -224,8 +247,8 @@ def prepare_plugins(root, modules, receipt, work, dist):
             continue
         digest = assets[name]["digest"].removeprefix("sha256:")
         require(f"{digest}  {name}" in sums, "Release checksum disagreement")
-        current = fingerprint(dest)
-        previous = plugins.get(module)
+        current = None if install else fingerprint(dest)
+        previous = None if install else plugins.get(module)
         if previous and previous["zip"] == digest:
             if previous["files"] == current:
                 previous["version"] = version
@@ -237,13 +260,13 @@ def prepare_plugins(root, modules, receipt, work, dist):
             print("LOCAL", module, "modified files preserved")
             continue
         if previous:
-            require(version > previous["version"], "Unexpected same-tag replacement")
+            require(version > version_parts(previous["version"]), "Unexpected same-tag replacement")
         new = work / module
         unpack(asset(name), new)
         expected = fingerprint(new)
         if expected == current:
             print("CURRENT", module, tag)
-        elif previous:
+        elif previous or install:
             require(not running(), f"Close Krita and rerun Topgrade to apply {module} {tag}")
             pending.extend([(new, dest), (new.with_name(module + ".desktop"), dest.with_name(module + ".desktop"))])
         else:
@@ -271,11 +294,30 @@ def verify_brush(dest, new):
 
 
 SHIPPED = Path("/Applications/krita.app/Contents/Resources/krita/bundles")
+if WIN:
+    SHIPPED = Path(os.environ["ProgramFiles"])/"Krita (x64)/share/krita/bundles"
+
+
+def brush_target(name, source, catalog):
+    if source["kind"] == "shipped":
+        digest = sha(SHIPPED / name)
+        require(not WIN or digest == source["sha256"], "Unreviewed Windows bundle")
+        return {"sha256": digest}
+    item = catalog.get(name)
+    fields = ("kind", "repo", "url", "download", "member")
+    require(item and all(item.get(k) == source.get(k) for k in fields),
+            f"Unexpected brush source: {name}")
+    require(re.fullmatch("[0-9a-f]{64}", item["sha256"]), "Bad brush digest")
+    return item
+
+
+def remote_brushes():
+    return json.loads(api(REPO + "/contents/brushes.json?ref=main", "application/vnd.github.raw+json"))
 
 
 def prepare_brushes(root, receipt, work):
     local = json.loads(Path("brushes.json").read_text())
-    catalog = json.loads(api(REPO + "/contents/brushes.json?ref=main", "application/vnd.github.raw+json"))
+    catalog = remote_brushes()
     known = receipt.setdefault("brushes", {})
     incoming = work.parent / "incoming"
     require(not incoming.is_symlink(), "Invalid brush inbox")
@@ -292,6 +334,9 @@ def prepare_brushes(root, receipt, work):
         source = local.get(name, {"kind": "manual"})
         kind = source["kind"]
         new = work / name
+        if kind == "shipped" and WIN and not (SHIPPED / name).is_file():
+            print("LOCAL", name, "missing Windows distribution source")
+            continue
         if kind == "manual" and name not in offered:
             manual += 1
             continue
@@ -308,16 +353,8 @@ def prepare_brushes(root, receipt, work):
                 shutil.copyfile(supplied, new)
                 consumed[name] = expected
         if not new.exists():
-            if kind == "shipped":
-                shipped = SHIPPED / name
-                expected = sha(shipped)
-            else:
-                item = catalog.get(name)
-                fields = ("kind", "repo", "url", "download", "member")
-                require(item and all(item.get(k) == source.get(k) for k in fields),
-                        f"Unexpected brush source: {name}")
-                expected = item["sha256"]
-                require(re.fullmatch("[0-9a-f]{64}", expected), "Bad brush digest")
+            item = brush_target(name, source, catalog)
+            expected = item["sha256"]
             if kind == "web":
                 content = bundles["content_id"](bundles["read_source"](dest, False))
                 if content == item["content"]:
@@ -334,10 +371,11 @@ def prepare_brushes(root, receipt, work):
                 print("LOCAL", name, "modified bundle preserved")
                 continue
             require(not running(), f"Close Krita and rerun Topgrade to apply {name}")
-            if kind == "shipped":
+            if kind == "shipped" and not WIN:
                 subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                                 SHIPPED.parents[3]], check=True)
-                shutil.copyfile(shipped, new)
+            if kind == "shipped":
+                shutil.copyfile(SHIPPED / name, new)
             elif kind == "web":
                 bundles["fetch_web"](source, new, work)
                 require(bundles["content_id"](bundles["archive"](new)) == item["content"],
@@ -393,23 +431,38 @@ def prepare_brushes(root, receipt, work):
     return [(p, root / name) for name, p in replacements.items()], before
 
 
-def update(root, modules):
-    require(root.is_dir() and not root.is_symlink() and not (root/"pykrita").is_symlink(),
+def update(root, modules, *, single=False, install=False, action=None, rc=None):
+    require(root.is_dir() and plain(root) and plain(root/"pykrita"),
             "Expected a local Krita resource directory")
     state = root.parent / "krita-plugin-maintenance"
-    require(not state.is_symlink(), "Invalid state directory")
+    require(plain(state) and plain(state/"update.lock"), "Invalid state directory")
     state.mkdir(mode=0o700, exist_ok=True)
     with (state / "update.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=state) as td:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if WIN:
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         work = Path(td)
         backup = state / "pending-update"
         require(not os.path.lexists(backup), "Interrupted update: inspect pending-update before continuing")
+        if action:
+            return manage["change"](root, rc, state, work, action, modules, replace, running, fingerprint)
+        require(not os.path.lexists(state/"repair.json"), "Finish Shelf repair mode first")
+        if install:
+            require(plain(state/"removed") and not os.path.lexists(state/"removed"/modules[0]),
+                    "Restore quarantined plugin first")
         record = state / "installed.json"
         require(not record.is_symlink(), "Invalid receipt")
         original = json.loads(record.read_text()) if record.exists() else {}
         receipt = copy.deepcopy(original)
-        pending = prepare_plugins(root, modules, receipt, work, Path("target/dist"))
-        brushes, before = prepare_brushes(root, receipt, work)
+        if single or install:
+            require(len(modules) == 1, "Expected exactly one plugin")
+            require(install or os.path.lexists(root / "pykrita" / modules[0]), "Plugin absent")
+        pending = prepare_plugins(root, modules, receipt, work, Path("target/dist"), install=install)
+        brushes, before = ([], {}) if single or install else prepare_brushes(root, receipt, work)
         pending += brushes
         if running():
             if pending:
@@ -418,6 +471,12 @@ def update(root, modules):
         elif (root / bundles["POOL"]).exists():
             bundles["verify_library"](root)
         new = work / record.name
+        if WIN:
+            # Topgrade's native Windows updater reads semver strings and required maps.
+            for key in ("plugins", "brushes", "incoming"):
+                receipt.setdefault(key, {})
+            for entry in [receipt, *receipt["plugins"].values()]:
+                entry["version"] = ".".join(map(str, version_parts(entry["version"])))
         new.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
         if pending:
             def verify(expected):
@@ -431,18 +490,114 @@ def update(root, modules):
                     if dest.parent == root:
                         if expected is receipt:
                             require(sha(dest) == receipt["brushes"][name], f"Brush readback failed: {name}")
+                    elif install and expected is original:
+                        require(not os.path.lexists(dest), f"Installation target appeared: {name}")
                     elif dest.suffix != ".desktop":
                         require(fingerprint(dest) == expected["plugins"][name]["files"],
                                 f"Plugin changed during update: {name}")
 
             verify(original)
             require(not running(), "Krita started during verification")
+            if install:
+                (root / "pykrita").mkdir(exist_ok=True)
             replace(pending + [(new, record)], backup, lambda: verify(receipt))
             for _, dest in pending:
                 if dest.suffix != ".desktop":
                     print("UPDATED", dest.name)
         elif not record.exists() or record.read_bytes() != new.read_bytes():
             new.replace(record)
+
+
+def inventory(root, modules, online, rc=None):
+    """Read-only. Compare release digests without downloading or importing plugins."""
+    state = root.parent / "krita-plugin-maintenance"
+    record = state / "installed.json"
+    require(root.is_dir() and all(plain(p) for p in (root, root/"pykrita", state, record, state/"removed")),
+            "Invalid Krita installation or maintenance path")
+    require(not os.path.lexists(state/"pending-update"), "Interrupted update: inspect pending-update")
+    receipt = json.loads(record.read_text()) if record.exists() else {}
+    tag, _, assets = latest_release(receipt) if online else ("", [], {})
+    remote = remote_brushes() if online else {}
+    rows = []
+    flags = manage["flags"](manage["settings"](root, rc))[0] if rc else {}
+    plugins = json.loads(Path("plugins.json").read_text())
+    plugins["ai_diffusion"] = {"repo": AI_REPO.removeprefix("repos/"), "upstream": AI_VERSION}
+    plugins["brush_variants"] = {"repo": "KDE/krita", "upstream": MUTATOR_BLOB}
+    for name in modules:
+        dest = root/"pykrita"/name
+        prev = receipt.get("plugins", {}).get(name, {})
+        asset = assets.get(name + "-fork.zip")
+        status = "absent"
+        if os.path.lexists(dest):
+            status = "local"
+            try:
+                manage["valid_plugin"](dest.parent, name)
+                matches = prev and fingerprint(dest) == prev["files"]
+            except (OSError, ValueError, configparser.Error):
+                matches = False
+                status = "broken"
+            if matches:
+                status = "tracked"
+                if online and asset:
+                    digest = asset["digest"]
+                    require(re.fullmatch("sha256:[0-9a-f]{64}", digest), "Invalid release digest")
+                    status = "current" if digest == "sha256:" + prev["zip"] else "update"
+        elif os.path.lexists(dest.parent / (name + ".desktop")):
+            status = "local"
+        elif os.path.lexists(state/"removed"/name):
+            status = "removed"
+        if online and not asset and status in ("absent", "tracked"):
+            status = "unreleased"
+        entry = plugins[name]
+        rows.append(dict(name=name, kind="plugin", status=status, source=entry["repo"],
+                         url="https://github.com/" + entry["repo"] + ("/tree/master/plugins/python/mutator" if name == "brush_variants" else ""),
+                         enabled=flags.get(name, False), pin=entry["upstream"],
+                         version=".".join(map(str, version_parts(prev.get("version"))))
+                         if dest.is_dir() else ""))
+    for desktop in sorted((root/"pykrita").glob("*.desktop")):
+        if desktop.stem not in modules:
+            rows.append(dict(name=desktop.stem, kind="plugin", status="local",
+                             source="", url="", pin="", version=""))
+    local = json.loads(Path("brushes.json").read_text())
+    for name in sorted(set(local) | {p.name for p in root.glob("*.bundle")}, key=str.casefold):
+        require(Path(name).name == name and name.endswith(".bundle"), "Invalid brush name")
+        entry = local.get(name, {})
+        kind = entry.get("kind", "pool" if name == bundles["POOL"] else "local")
+        url = entry.get("url", "https://github.com/" + entry["repo"] if "repo" in entry else "")
+        status = "absent"
+        dest = root / name
+        if os.path.lexists(dest):
+            status = kind if kind in ("manual", "pool", "local") else "tracked"
+            if kind == "shipped" and WIN and not (SHIPPED / name).is_file():
+                status = "local"
+            if status == "tracked":
+                current = sha(dest)
+                known = receipt.get("brushes", {}).get(name, entry["sha256"])
+                item = brush_target(name, entry, remote) if online else entry
+                matches = current == item["sha256"]
+                if kind == "web" and not matches:
+                    content = bundles["content_id"](bundles["read_source"](dest, False))
+                    matches = content == item["content"]
+                    if content == entry["content"]:
+                        known = current
+                if matches and online:
+                    status = "current"
+                elif not matches and current != known:
+                    status = "local"
+                elif not matches and online:
+                    status = "update"
+        rows.append(dict(name=name, kind=kind, status=status, source=entry.get("repo", ""),
+                         preview=manage["preview"](dest) if os.getenv("KRITA_SHELF_VIEW") else "",
+                         url=url, pin=entry.get("revision") or entry.get("tag") or entry.get("sha256", ""),
+                         version=""))
+    if os.getenv("KRITA_SHELF_VIEW"):
+        for directory in ("paintoppresets", "brushes", "patterns", "palettes", "gradients", "workspaces", "windowlayouts"):
+            path = root/directory
+            if plain(path) and path.is_dir():
+                count = sum(f.is_file() and not f.name.startswith(".") and f.suffix != ".tag" for f in path.iterdir())
+                rows.append(dict(name=directory, kind="folder", status="folder",
+                                 source=f"{count} 个文件", url="", pin="", version=""))
+    return dict(rows=rows, release=tag, running=running(), repair=(state/"repair.json").exists())
 
 
 if __name__ == "__main__":
@@ -462,5 +617,23 @@ if __name__ == "__main__":
         for name in sys.argv[3:]:
             package_extra(Path(sys.argv[2]), name)
         sys.exit(0)
-    require(sys.platform == "darwin" and sys.argv[1:], "Only macOS is supported")
-    update(Path.home() / "Library/Application Support/krita", sys.argv[1:])
+    require((WIN or sys.platform == "darwin") and sys.argv[1:], "Expected macOS or Windows")
+    root, rc = manage["paths"]()
+    manage["settings"](root, rc)
+    mode, *args = sys.argv[1:]
+    known = set(json.loads(Path("plugins.json").read_text())) | {"ai_diffusion", "brush_variants"}
+    require(set(args if mode.startswith("--") else sys.argv[1:]) <= known, "Unknown plugin name")
+    if mode in ("--inventory", "--online"):
+        print(json.dumps(inventory(root, args, mode == "--online", rc)))
+    elif mode == "--diagnose":
+        manage["diagnostics"](root)
+        if (root/bundles["POOL"]).exists():
+            bundles["verify_library"](root)
+    elif mode in ("--enable", "--disable", "--uninstall", "--restore", "--repair", "--resume", "--export", "--import"):
+        update(root, args, action=mode[2:], rc=rc)
+    elif mode in ("--install", "--update"):
+        require(len(args) == 1 and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", args[0]),
+                "Invalid module")
+        update(root, args, single=True, install=mode == "--install")
+    else:
+        update(root, sys.argv[1:])

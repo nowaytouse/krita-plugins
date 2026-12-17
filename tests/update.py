@@ -81,6 +81,55 @@ with tempfile.TemporaryDirectory() as td, patch.dict(scope, api=api, running=lam
                 "sha256": pack(root/name, b"old")}
         Path("brushes.json").write_text(json.dumps({name: item}))
         info, files = release(1)
+        Path("plugins.json").write_text(json.dumps({"ink": {"repo": "artist/ink", "upstream": "abc"}}))
+        isolated = Path(td)/"fresh"/"krita"
+        isolated.mkdir(parents=True)
+        inventory = scope["inventory"]
+        assert inventory(isolated, ["ink"], True)["rows"][0]["status"] == "absent"
+        assert not list(isolated.iterdir())
+        with patch.dict(scope, running=lambda: True):
+            try:
+                update(isolated, ["ink"], install=True)
+                raise AssertionError("Installed while Krita was open")
+            except (RuntimeError, ValueError) as err:
+                assert "Close Krita" in str(err)
+        # A failed readback must roll back both new files and the receipt.
+        original_fingerprint = scope["fingerprint"]
+        def fail_readback(path):
+            if path.parent == isolated/"pykrita":
+                raise RuntimeError("simulated readback failure")
+            return original_fingerprint(path)
+        with patch.dict(scope, fingerprint=fail_readback):
+            try:
+                update(isolated, ["ink"], install=True)
+                raise AssertionError("Failed verification accepted")
+            except (RuntimeError, ValueError) as err:
+                assert "simulated" in str(err)
+        assert not list((isolated/"pykrita").iterdir())
+        assert not (isolated.parent/"krita-plugin-maintenance"/"installed.json").exists()
+        desktop = isolated/"pykrita/ink.desktop"
+        desktop.write_text("keep")
+        try:
+            update(isolated, ["ink"], install=True)
+            raise AssertionError("Existing desktop overwritten")
+        except (RuntimeError, ValueError) as err:
+            assert "already exists" in str(err)
+        assert desktop.read_text() == "keep"
+        desktop.unlink()
+        update(isolated, ["ink"], install=True)
+        assert inventory(isolated, ["ink"], False)["rows"][0]["status"] == "tracked"
+        assert inventory(isolated, ["ink"], True)["rows"][0]["status"] == "current"
+        info, files = release(2)
+        assert inventory(isolated, ["ink"], True)["rows"][0]["status"] == "update"
+        with patch.dict(scope, prepare_brushes=lambda *_: (_ for _ in ()).throw(AssertionError())):
+            update(isolated, ["ink"], single=True)
+        installed_py = isolated/"pykrita/ink/__init__.py"
+        assert installed_py.read_text() == "version = 2"
+        installed_py.write_text("# local edit")
+        assert inventory(isolated, ["ink"], True)["rows"][0]["status"] == "local"
+        update(isolated, ["ink"], single=True)
+        assert installed_py.read_text() == "# local edit"
+        info, files = release(1)
         scope["unpack"](Path("fork.zip"), plugins/"ink")
         published = info["assets"].pop(0)
         record = Path(td)/"krita-plugin-maintenance/installed.json"

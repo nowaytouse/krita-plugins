@@ -1,0 +1,38 @@
+# Krita Shelf
+
+Independent desktop client for macOS and Windows. The Rust + GPUI client calls the same local processor as the CLI. The Windows Topgrade step is a separate native implementation that shares receipt data. Run one maintenance tool at a time.
+
+## Build and launch
+
+Use Rust nightly, Python 3.11 or newer and an authenticated GitHub CLI for online checks. Install Xcode on macOS or the MSVC build tools and Windows SDK on Windows. Build in the checkout root.
+
+| Platform | Build | Launch |
+| --- | --- | --- |
+| macOS | `sh scripts/build-shelf.sh` | `target/Krita Shelf.app` |
+| Windows, PowerShell 7 | `./scripts/build-shelf.ps1` | `target/Krita Shelf/krita-shelf.exe` |
+
+Keep the Windows executables and Resources together. The macOS build has a local ad hoc signature. Rebuild after changing the packaged catalog or processor. The app reads the default Krita resource directory and refuses a conflicting custom resource path. On Windows, the standard distribution source for built-in bundles is under `%ProgramFiles%\Krita (x64)\share\krita\bundles`. Missing distribution sources stay local.
+
+## 日常使用
+
+启动时只读取本机。点「检查更新」比较 GitHub 维护版及审核过的笔刷清单。作者网页、维护版、手动维护、本地保留与未安装分别展示。笔刷缩略图来自本地包内的 preview.png。素材页提供笔刷预设、笔尖、纹理、调色板、渐变、工作区和窗口布局的目录入口。文件计数不代表 Krita 已启用的资源数量。
+
+先保存作品、退出 Krita、刷新本地状态，再进行写入。不要同时运行 Topgrade。常用操作也能通过 `cargo plugins` 执行。
+
+| 操作 | 参数 | 行为 |
+| --- | --- | --- |
+| 清单与更新 | `inventory [--online]`、`update [MODULE]` | 单插件更新不处理笔刷。批量更新复用收件箱和共享素材重建 |
+| 安装 | `install MODULE` | 仅允许清单内的维护版。校验发布文件和插件身份 |
+| 启停 | `enable MODULE`、`disable MODULE` | 只改 kritarc 的 [python] 开关，下次启动生效 |
+| 卸载与还原 | `uninstall MODULE`、`restore MODULE` | 核对安装指纹后移入维护目录 removed，保留设置。还原后保持停用 |
+| 修复模式 | `repair`、`resume` | 记录已启用的用户目录插件并停用，测试后恢复。缺件会明确跳过。修复期间暂停 Shelf 更新 |
+| 健康检查 | `diagnose` | 比较散装资源内容，检查已有共享库。macOS 额外在本地分析最多五份 Krita 崩溃报告 |
+| 跨设备配置 | `export`、`import` | 只交换清单中插件的开关。导出替换维护目录的 plugin-profile.json，复制到另一台机器后导入。仅导入可信文件 |
+
+MODULE 为清单中的模块名，例如 `timer_watch`。维护目录在默认资源目录旁，名为 `krita-plugin-maintenance`。macOS 使用 `~/Library/Application Support`，Windows 使用 `%APPDATA%`。配置开关读取 macOS 的 `~/Library/Preferences/kritarc` 或 Windows 的 `%LOCALAPPDATA%\kritarc`。个人路径、作品和插件密钥不会随开关导出。完整的可选模板仍通过[手动解锁](PROFILE.md)提供。
+
+修复模式适合排除 Python 插件影响。用空白画布重复同样的操作，再退出 Krita 并恢复启用状态。如果停用后仍能复现，请检查 Krita、Qt 和系统调用栈。遇到中断遗留的 pending-update 时先核对其中的原件，程序会拒绝继续写入。
+
+## Native crash investigation
+
+The [candidate patch](../upstream/krita-mime-null-guards.patch) targets the [clipboard](https://github.com/KDE/krita/blob/6f07a90/libs/ui/kis_clipboard.cc) and [layer MIME export](https://github.com/KDE/krita/blob/6f07a90/libs/ui/kis_mimedata.cpp) paths of Krita 6f07a90. It is separate from plugin patches and never changes the signed application. Run `git apply --check` in a matching Krita checkout. A native build must still test empty clipboard startup, drag of empty and painted layers, image and archive export, and ordinary paste. The patch does not address window destruction.

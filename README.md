@@ -1,5 +1,7 @@
 # Krita Plugins
 
+**[Krita Shelf](docs/SHELF.md)** is an independent Rust + GPUI client for macOS and Windows. Browse brush previews, inspect sources, install and update maintained plugins, manage activation, restore removed plugins and diagnose the library even when Krita cannot start.
+
 [中文](README.zh-CN.md) · [Downloads](https://github.com/nowaytouse/krita-plugins/releases/latest) · [Optional Krita profile](docs/PROFILE.md) · [Tracked revisions](plugins.json) · [Changes](CHANGELOG.md)
 
 This community collection tracks Krita plugins and builds maintained Krita 6 variants alongside upstream code. Each release includes Python sources, licenses, source identities and SHA-256 checksums.

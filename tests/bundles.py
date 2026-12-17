@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as td:
     cwd = Path.cwd()
     try:
         os.chdir(root)
-        with patch.dict(scope, prepare_plugins=lambda *_: [], running=lambda: False,
+        with patch.dict(scope, prepare_plugins=lambda *_, install=False: [], running=lambda: False,
                         api=lambda *_: json.dumps(remote)), patch.dict(
                 bundle, fetch_web=lambda _, dest, cache: dest.write_bytes(source.read_bytes())):
             record = root/"krita-plugin-maintenance"/"installed.json"

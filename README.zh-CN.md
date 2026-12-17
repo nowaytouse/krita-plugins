@@ -1,5 +1,7 @@
 # Krita 插件维护仓库
 
+**[Krita Shelf](docs/SHELF.md)** 是独立的 Rust + GPUI 桌面工具，支持 macOS 与 Windows。可以浏览笔刷预览、查看来源、安装与更新维护版、启停和恢复插件、检查资源库。修复模式可在 Krita 无法正常启动时使用。
+
 [下载最新版本](https://github.com/nowaytouse/krita-plugins/releases/latest) · [可选的 Krita 配置](docs/PROFILE.md) · [上游版本清单](plugins.json) · [维护记录](CHANGELOG.md)
 
 Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部分仍依赖 PyQt5。两个版本使用同一插件标识，每个插件只需选一个。
