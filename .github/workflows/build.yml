@@ -20,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Run the packaged tests on Intel and build for Apple Silicon on the same host.
+        os: [macos-26-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -30,12 +31,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: runner.os == 'macOS'
+        run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
       - run: cargo clippy --locked --features store --all-targets -- -D warnings
       - run: cargo test --locked --features store --bin krita-shelf
       - if: runner.os == 'macOS'
         run: |
           sh scripts/build-shelf.sh
           python3 -I -B tests/shelf.py
+          rustup target add aarch64-apple-darwin
+          cargo build --locked --features store --bins --target aarch64-apple-darwin
       - if: runner.os == 'Windows'
         run: |
           ./scripts/build-shelf.ps1
