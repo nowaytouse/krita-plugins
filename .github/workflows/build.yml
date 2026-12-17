@@ -24,7 +24,10 @@ jobs:
           cargo test --locked
           cargo plugins brushes
           python3 tests/bundles.py
+          python3 -I -B tests/update.py
       - name: Package and inspect both channels
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cargo plugins package
           python3 tests/packages.py

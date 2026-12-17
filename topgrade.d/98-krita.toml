@@ -1,0 +1,2 @@
+[commands]
+"Krita Plugins and Brushes" = """/bin/sh -c 'cd "$HOME/Downloads/GitHub/krita-plugins" && exec cargo run --quiet --locked --package krita-plugins -- update'"""

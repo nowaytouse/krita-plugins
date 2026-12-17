@@ -43,7 +43,7 @@ impl Plugin {
             "invalid GitHub project"
         );
         ensure!(
-            valid_name(name) && valid_name(&self.branch),
+            valid_name(name) && self.branch.split('/').all(valid_name),
             "invalid module or branch"
         );
         commit(&self.upstream)?;
@@ -172,6 +172,14 @@ fn validate_tree(dir: &Path, tree: &str, name: &str) -> Result<()> {
             "unexpected plugin: {path}"
         );
     }
+    if name == "comics_preview_docker" && !paths.contains("license") {
+        let readme = git(dir, &["show", &format!("{tree}:README.md")])?;
+        ensure!(
+            readme.lines().any(|line| line.trim() == "GPL-3.0-or-later"),
+            "Review changed comic plugin license"
+        );
+        paths.insert("license".to_owned());
+    }
     for required in [
         "license".to_string(),
         format!("{name}.desktop"),
@@ -220,17 +228,20 @@ fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
         } else {
             notice
         };
-        git(
-            &dir,
-            &[
-                "archive",
-                "--format=zip",
-                &format!("--mtime=@{stamp}"),
-                &format!("--add-virtual-file=ORIGIN.txt:{notice}"),
-                &format!("--output={}", path.display()),
-                tree,
-            ],
-        )?;
+        let stamp = format!("--mtime=@{stamp}");
+        let origin = format!("--add-virtual-file=ORIGIN.txt:{notice}");
+        let output = format!("--output={}", path.display());
+        let mut args = vec!["archive", "--format=zip", &stamp, &origin, &output];
+        let license;
+        if name == "comics_preview_docker" && git(&dir, &["ls-tree", tree, "LICENSE"])?.is_empty() {
+            license = format!(
+                "--add-file={}",
+                Path::new("LICENSE").canonicalize()?.display()
+            );
+            args.push(&license);
+        }
+        args.push(tree);
+        git(&dir, &args)?;
         println!("{filename} {sha}");
     }
     Ok(())
@@ -256,7 +267,9 @@ fn file_digest(path: &Path) -> Result<String> {
     Ok(sums)
 }
 
-fn build(specs: &Catalog, out: &Path) -> Result<()> {
+const EXTRAS: [&str; 2] = ["ai_diffusion", "brush_variants"];
+
+fn build(specs: &Catalog, out: &Path, extras: &[&str]) -> Result<()> {
     fs::create_dir_all(out)?;
     let stage = tempfile::tempdir_in(out)?;
     let path = stage.path().canonicalize()?;
@@ -264,6 +277,25 @@ fn build(specs: &Catalog, out: &Path) -> Result<()> {
     let mut sums = String::new();
     for (name, p) in specs {
         package(name, p, dir).with_context(|| format!("packaging {name}"))?;
+    }
+    if !extras.is_empty() {
+        let status = Command::new("python3")
+            .args([
+                "-I",
+                "-B",
+                "crates/processor/src/update.py",
+                "--package-extras",
+            ])
+            .arg(dir)
+            .args(extras)
+            .status()?;
+        ensure!(status.success(), "Packaging supplemental plugins failed");
+    }
+    for name in specs
+        .keys()
+        .map(String::as_str)
+        .chain(extras.iter().copied())
+    {
         for suffix in ["upstream", "fork"] {
             let file = format!("{name}-{suffix}.zip");
             use std::fmt::Write;
@@ -283,7 +315,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
         println!(
-            "cargo plugins <check|sync|package> [module]\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins brushes split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
+            "cargo plugins <check|sync|package> [module]\ncargo plugins update: maintain installed macOS forks and reviewed brushes\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins brushes split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
         );
         return Ok(());
     }
@@ -300,9 +332,27 @@ fn main() -> Result<()> {
     for (name, p) in &catalog {
         p.validate(name).with_context(|| name.clone())?;
     }
+    if args == ["update"] {
+        ensure!(cfg!(target_os = "macos"), "update requires macOS");
+        let status = Command::new("python3")
+            .args(["-I", "-B", "crates/processor/src/update.py"])
+            .args(EXTRAS)
+            .args(catalog.keys())
+            .status()
+            .context("running the Krita 6 updater with Python 3.11+")?;
+        ensure!(status.success(), "Krita resources update incomplete");
+        return Ok(());
+    }
     let mut selected = catalog.clone();
+    let extras: Vec<_> = EXTRAS
+        .into_iter()
+        .filter(|name| args.get(1).is_none_or(|wanted| wanted == name))
+        .collect();
     if let Some(name) = args.get(1) {
-        ensure!(catalog.contains_key(name), "unknown module: {name}");
+        ensure!(
+            catalog.contains_key(name) || !extras.is_empty(),
+            "unknown module: {name}"
+        );
         selected.retain(|k, _| k == name);
     }
     let mode = args[0].as_str();
@@ -311,11 +361,25 @@ fn main() -> Result<()> {
         if let Some(name) = args.get(1) {
             out.push(name);
         }
-        return build(&selected, &out);
+        return build(&selected, &out, &extras);
     }
     ensure!(matches!(mode, "check" | "sync"), "unknown command");
     let mut changed = Catalog::new();
     let mut failures = Vec::new();
+    if !extras.is_empty()
+        && !Command::new("python3")
+            .args([
+                "-I",
+                "-B",
+                "crates/processor/src/update.py",
+                "--check-extras",
+            ])
+            .args(&extras)
+            .status()?
+            .success()
+    {
+        failures.push("Review supplemental plugin checks above".to_owned());
+    }
     for (name, p) in &mut selected {
         if let Some(base) = &p.fork_base {
             println!("{name} maintained base held at {base}");
@@ -344,7 +408,7 @@ fn main() -> Result<()> {
         let has_updates = !changed.is_empty();
         for (name, p) in changed {
             let dest = out.join(&name).join(&p.upstream);
-            if let Err(err) = build(&Catalog::from([(name.clone(), p)]), &dest) {
+            if let Err(err) = build(&Catalog::from([(name.clone(), p)]), &dest, &[]) {
                 failures.push(format!("{name}: {err:#}"));
             }
         }

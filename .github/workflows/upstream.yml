@@ -33,6 +33,8 @@ jobs:
         with:
           persist-credentials: false
       - id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cargo plugins sync | tee -a "$GITHUB_STEP_SUMMARY"
           if test -f target/candidates/plugins.json; then

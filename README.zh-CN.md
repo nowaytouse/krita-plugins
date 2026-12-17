@@ -10,10 +10,33 @@ Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部
 | Timer Watch 时光沙漏 | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/timer_watch-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/timer_watch-upstream.zip) |
 | Blender Layer Dev | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/blender_layer2-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/blender_layer2-upstream.zip) |
 | Krita UI Redesign | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/krita-redesign-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/krita-redesign-upstream.zip) |
+| [Shortcut Composer](https://github.com/wojtryb/Shortcut-Composer) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/shortcut_composer-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/shortcut_composer-upstream.zip) |
+| [Comics Preview Docker](https://github.com/IchigoMilk/comics_preview_docker) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/comics_preview_docker-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/comics_preview_docker-upstream.zip) |
+| [Brush Variants](https://github.com/KDE/krita/tree/master/plugins/python/mutator) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/brush_variants-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/brush_variants-upstream.zip) |
+| [AI Diffusion](https://github.com/Acly/krita-ai-diffusion) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/ai_diffusion-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/ai_diffusion-upstream.zip) |
 
 先核对 [SHA256SUMS](https://github.com/nowaytouse/krita-plugins/releases/latest/download/SHA256SUMS)。导入会替换原插件文件夹，请先保存个人修改。在 Krita 打开「工具 → 脚本 → 导入 Python 插件」，选择 ZIP。重启后在「配置 Krita → Python 插件管理」启用，再次重启。从「设置 → 停靠面板」打开相应面板。
 
 插件具有当前账户的权限。Blender Layer 使用 Python pickle 传输数据，请仅在可信设备上连接可信进程，保持本机回环地址，避免对外开放端口。
+
+## 新增插件用法
+
+运行 `cargo plugins package` 后，在 `target/dist` 选择以下模块的 `-fork.zip`。完整构建需要 Python 3.11 以上和已登录的 GitHub CLI。
+
+* `shortcut_composer` 在键盘快捷键中搜索 `Temporary eraser`，绑定空闲按键。长按擦除，松开恢复。环形菜单在「工具 → 脚本」中的 Shortcut Composer 配置。
+* `brush_variants` 在「设置 → 停靠面板」打开「笔刷变体」。连续生成后可恢复第一次变化前的参数。换画布后清空记录，换预设后不跨预设恢复。关闭内置 Mutator 可避免重复面板。
+* `comics_preview_docker` 打开漫画项目的 `comicConfig.json`，按项目阅读方向预览双页。仅加载项目内的 KRA 页面。
+* `ai_diffusion` 提供 AI Image Diffusion 面板。维护版启动时不自动连接，默认关闭自动升级和 Civitai 查询。生成前需要自行选择服务。连接远端前先确认服务的数据处理方式。
+
+## macOS 本机更新
+
+在可信的仓库根目录运行 `cargo plugins update`。需要 Python 3.11 以上和已登录的 GitHub CLI。把 [98-krita.toml](topgrade.d/98-krita.toml) 放到 `~/.config/topgrade.d/`，按需调整仓库路径后，`topgrade -y` 会自动执行该步骤。可单独运行 `topgrade -y --only custom_commands --custom-commands "Krita Plugins and Brushes"`。
+
+首次运行识别与最新发布的 Fork 一致的本机插件。之后核对已安装文件、发布附件摘要和 SHA256SUMS，只用更新的 Fork 发布版替换已识别的插件。保留本地改动和无法识别的版本，不额外安装插件。
+
+已安装笔刷使用本地清单选定的 GitHub 来源和本仓库主分支审核过的校验值。仅自动替换同名、同仓库且保留原有预设、笔尖和纹理路径的资源包。人工来源和已拆分的资源包不自动替换。Krita 运行时如有待应用更新会返回非零状态，退出后再运行。替换失败会回滚。若意外中断留下 `krita-plugin-maintenance/pending-update`，需先核对其中的原件。
+
+本机登记的未发布维护版显示 `LOCAL FORK`。首次发布后按文件指纹接管。已发布的插件如果在后续发布中缺失，更新会报错。KDE Mutator 和 AI Diffusion 分别按源文件和正式发布包校验，检测到变化需复核后更新固定摘要。
 
 ## 更新机制
 

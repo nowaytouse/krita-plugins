@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md) · [Downloads](https://github.com/nowaytouse/krita-plugins/releases/latest) · [Optional Krita profile](docs/PROFILE.md) · [Tracked revisions](plugins.json) · [Changes](CHANGELOG.md)
 
-Four independently maintained Krita 6 plugin builds alongside the original plugin files. One Rust workspace tracks the upstreams. Each release includes the Python sources, license, upstream revision and SHA-256 checksums. This is a community collection.
+This community collection tracks Krita plugins and builds maintained Krita 6 variants alongside upstream code. Each release includes Python sources, licenses, source identities and SHA-256 checksums.
 
 | Plugin | Maintained for Krita 6 | Original source | Tracking policy |
 | --- | --- | --- | --- |
@@ -10,6 +10,19 @@ Four independently maintained Krita 6 plugin builds alongside the original plugi
 | [Timer Watch](https://github.com/EyeOdin/Timer_Watch) | [Timer](https://github.com/nowaytouse/krita-plugins/releases/latest/download/timer_watch-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/timer_watch-upstream.zip) | master + Qt 6 patch |
 | [Blender Layer Dev](https://github.com/Yuntokon/BlenderLayer/tree/dev) | [Blender Layer](https://github.com/nowaytouse/krita-plugins/releases/latest/download/blender_layer2-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/blender_layer2-upstream.zip) | dev + Qt 6 patch |
 | [Krita UI Redesign](https://github.com/veryprofessionaldodo/Krita-UI-Redesign) | [Redesign](https://github.com/nowaytouse/krita-plugins/releases/latest/download/krita-redesign-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/krita-redesign-upstream.zip) | upstream master reverted to PyQt5, maintained build uses the Qt 6 revision |
+| [Shortcut Composer](https://github.com/wojtryb/Shortcut-Composer) | [Fork](https://github.com/nowaytouse/krita-plugins/releases/latest/download/shortcut_composer-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/shortcut_composer-upstream.zip) | main + Qt 6 input fixes |
+| [Comics Preview Docker](https://github.com/IchigoMilk/comics_preview_docker) | [Fork](https://github.com/nowaytouse/krita-plugins/releases/latest/download/comics_preview_docker-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/comics_preview_docker-upstream.zip) | feature/reload + project checks |
+| [Brush Variants](https://github.com/KDE/krita/tree/master/plugins/python/mutator) | [Fork](https://github.com/nowaytouse/krita-plugins/releases/latest/download/brush_variants-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/brush_variants-upstream.zip) | KDE Mutator + parameter restore |
+| [AI Diffusion](https://github.com/Acly/krita-ai-diffusion) | [Fork](https://github.com/nowaytouse/krita-plugins/releases/latest/download/ai_diffusion-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/ai_diffusion-upstream.zip) | release asset + offline startup |
+
+## New plugin features
+
+Run `cargo plugins package` with Python 3.11+ and an authenticated GitHub CLI. Choose the corresponding `-fork.zip` in `target/dist`.
+
+* `shortcut_composer` adds pie menus and press/hold actions. Bind an unused key to **Temporary eraser** in keyboard shortcuts.
+* `brush_variants` adds a **Brush Variants** docker. Restore returns to the settings before the first variation on the same canvas and preset. Disable Krita's bundled Mutator to avoid duplicate panels.
+* `comics_preview_docker` previews local KRA pages from a comicConfig.json project in reading order.
+* `ai_diffusion` starts disconnected. Automatic updates and Civitai queries default to off. Choose a backend explicitly before generating. Review its data policy before sending artwork.
 
 ## Install
 
@@ -18,6 +31,16 @@ Choose **one ZIP per plugin**. Both variants share the same module ID. On Krita 
 In Krita open **Tools → Scripts → Import Python Plugin**, select the ZIP, restart, enable it under **Configure Krita → Python Plugin Manager**, then restart again. Find panels under **Settings → Dockers**. [Krita documentation](https://docs.krita.org/en/user_manual/python_scripting/install_custom_python_plugin.html)
 
 **Trust boundary.** Plugins run with your account's permissions. Blender Layer uses Python pickle between the client and server. Only use trusted peers on a trusted machine and keep the connection on loopback. Never expose its port to an untrusted network.
+
+## Update installed resources on macOS
+
+Run `cargo plugins update` from this checkout with Python 3.11+ and authenticated GitHub CLI. To include it in `topgrade -y`, copy [98-krita.toml](topgrade.d/98-krita.toml) into `~/.config/topgrade.d/` and adjust the checkout path if needed. Only use a trusted checkout. Test with `topgrade -y --only custom_commands --custom-commands "Krita Plugins and Brushes"`.
+
+The first run recognizes installed copies matching the latest published fork. Later runs check installed file hashes, GitHub asset digests and SHA256SUMS. Only newer fork releases can replace recognized plugins. Unknown versions and edits stay local. Missing plugins stay uninstalled.
+
+For installed GitHub brushes, the local catalog selects sources and the reviewed main branch supplies new checksums. Automatic replacement requires the same name and repository and keeps all preset, brush and pattern paths. Manual sources and split packs are excluded. Close Krita before applying updates. Pending changes while open return a nonzero status. A failed replacement rolls back. After a hard interruption, inspect `pending-update` in the adjacent `krita-plugin-maintenance` directory before continuing.
+
+Registered development builds show `LOCAL FORK` until their first release. Missing previously released assets stop the update. The supplemental KDE Mutator and AI Diffusion checks track a source blob and a release asset respectively. A changed digest needs manual review before packaging.
 
 ## Maintain
 
@@ -45,7 +68,7 @@ The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream lic
 - `cargo plugins brushes "/path/to/krita"` checks regular top-level `.bundle` files offline by filename and SHA-256. Untracked files are counted without printing their names. A file may be installed but disabled.
 - `cargo plugins brushes --check` uses authenticated GitHub CLI to check the latest release tag and asset ID or the default branch commit. The daily workflow runs the same check. Changes and lookup errors return a nonzero status. A branch update can be documentation only.
 
-Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. No command installs or replaces brushes. Verify licenses, preset coverage, dependencies and strokes in an isolated library before updating upstream pins and original file hashes. Keep tilt and handedness variants separate.
+Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. Inspection is read-only. Only the separate `update` command replaces recognized installed brush bundles. Verify licenses, preset coverage, dependencies and strokes in an isolated library before updating upstream pins and original file hashes. Keep tilt and handedness variants separate.
 
 ### Local brush libraries
 

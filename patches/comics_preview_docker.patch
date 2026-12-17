@@ -1,0 +1,105 @@
+diff --git a/comics_preview_docker/comics_preview_docker.py b/comics_preview_docker/comics_preview_docker.py
+index 4496ca7..a9b5f5a 100644
+--- a/comics_preview_docker/comics_preview_docker.py
++++ b/comics_preview_docker/comics_preview_docker.py
+@@ -122,6 +122,9 @@ class ComicsPreviewDocker(DockWidget):
+         self._auto_reload_timer.setInterval(5000)  # 5 seconds
+         self._auto_reload_timer.timeout.connect(self._slot_reload)
+ 
++        self._sync_timer = QTimer(self)
++        self._sync_timer.setSingleShot(True)
++        self._sync_timer.timeout.connect(self._sync_with_active_document)
+         self._build_ui()
+         self._refresh_nav()
+ 
+@@ -273,7 +276,7 @@ class ComicsPreviewDocker(DockWidget):
+         if path and os.path.exists(path):
+             self._load_project(path)
+ 
+-    def _load_project(self, config_path):
++    def _load_project(self, config_path, *, render=True):
+         data = None
+         for enc in ("utf-16", "utf-8"):
+             try:
+@@ -282,7 +285,11 @@ class ComicsPreviewDocker(DockWidget):
+                 break
+             except Exception:
+                 continue
+-        if data is None:
++        if not isinstance(data, dict) or not isinstance(data.get("pages"), list):
++            return
++        if not all(isinstance(p, str) and p and "\0" not in p for p in data["pages"]):
++            return
++        if not isinstance(data.get("projectName", ""), str):
+             return
+ 
+         self._config_path = config_path
+@@ -292,13 +299,15 @@ class ComicsPreviewDocker(DockWidget):
+             "projectName", os.path.basename(self._project_url)
+         )
+         self._rtl = data.get("readingDirection", "leftToRight") == "rightToLeft"
++        self._project_label.setTextFormat(Qt.TextFormat.PlainText)
+         self._project_label.setText(self._project_name)
+         self._project_label.setToolTip(
+             "{} ({})".format(config_path, "右→左" if self._rtl else "左→右")
+         )
+         self._current_index = 0
+-        self._refresh_nav()
+-        self._render()
++        if render:
++            self._refresh_nav()
++            self._render()
+ 
+     def _find_config_for(self, doc_url):
+         """
+@@ -342,7 +351,9 @@ class ComicsPreviewDocker(DockWidget):
+ 
+     def canvasChanged(self, canvas):
+         # Defer slightly so the active document is fully registered.
+-        QTimer.singleShot(100, self._sync_with_active_document)
++        self._sync_timer.stop()
++        if canvas is not None:
++            self._sync_timer.start(100)
+ 
+     def _sync_with_active_document(self):
+         doc = Krita.instance().activeDocument()
+@@ -437,7 +448,7 @@ class ComicsPreviewDocker(DockWidget):
+             if self._pages and 0 <= self._current_index < len(self._pages)
+             else None
+         )
+-        self._load_project(self._config_path)
++        self._load_project(self._config_path, render=False)
+         # Restore position by filename if possible.
+         if current_page_rel is not None:
+             for i, rel in enumerate(self._pages):
+@@ -484,7 +495,9 @@ class ComicsPreviewDocker(DockWidget):
+         if index < 0 or index >= len(self._pages):
+             return QImage()
+         abs_path = os.path.join(self._project_url, self._pages[index])
+-        if not os.path.exists(abs_path):
++        base = os.path.realpath(self._project_url)
++        if (os.path.commonpath([base, os.path.realpath(abs_path)]) != base
++                or not abs_path.lower().endswith(".kra") or not os.path.isfile(abs_path)):
+             return QImage()
+         try:
+             with zipfile.ZipFile(abs_path, "r") as zf:
+@@ -495,7 +508,9 @@ class ComicsPreviewDocker(DockWidget):
+                     key = "preview.png"
+                 else:
+                     return QImage()
+-                img = QImage.fromData(zf.read(key))
++                if zf.getinfo(key).file_size > 128 * 1024 * 1024:
++                    return QImage()
++                img = QImage.fromData(zf.read(key), "PNG")
+                 img.setDevicePixelRatio(self.devicePixelRatioF())
+                 return img
+         except Exception:
+@@ -526,7 +541,7 @@ class ComicsPreviewDocker(DockWidget):
+ 
+ 
+ # Register the docker with Krita.
+-Application.addDockWidgetFactory(
++Krita.instance().addDockWidgetFactory(
+     DockWidgetFactory(
+         DOCKER_ID,
+         DockWidgetFactoryBase.DockPosition.DockRight,

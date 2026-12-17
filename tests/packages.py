@@ -3,6 +3,7 @@ import argparse
 import builtins
 import hashlib
 import json
+import runpy
 import sys
 from configparser import ConfigParser
 from pathlib import Path
@@ -15,6 +16,15 @@ def verify(path, module, commit, fork, importer):
         assert len(set(paths)) == len(paths)
         assert f"{module}/" in paths and f"{module}/__init__.py" in paths
         assert "LICENSE" in paths and commit in archive.read("ORIGIN.txt").decode()
+        if module == "ai_diffusion":
+            assert "ai_diffusion/websockets/LICENSE" in paths
+            assert "ai_diffusion/websockets/src/websockets/__init__.py" in paths
+            assert (b"root.autostart(" in archive.read("ai_diffusion/extension.py")) != fork
+            assert (b"if not root.connection.client_if_connected:" in archive.read("ai_diffusion/document.py")) == fork
+        if module == "brush_variants":
+            code = archive.read("brush_variants/__init__.py")
+            assert (b"QAction.Trigger" in code) != fork
+            assert (b"def restore(" in code) == fork
         cfg = ConfigParser(interpolation=None)
         cfg.read_string(archive.read(module + ".desktop").decode())
         assert cfg["Desktop Entry"]["X-KDE-Library"] == module
@@ -54,6 +64,10 @@ def main():
     if args.candidates:
         catalog = json.loads(Path("target/candidates/plugins.json").read_text())
         assert catalog.keys() == reviewed.keys()
+    else:
+        extras = runpy.run_path("crates/processor/src/update.py")
+        catalog["ai_diffusion"] = {"upstream": extras["AI_SHA"]}
+        catalog["brush_variants"] = {"upstream": extras["MUTATOR_SHA"]}
     for name, p in catalog.items():
         root = Path("target/dist")
         if args.candidates:
