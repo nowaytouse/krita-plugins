@@ -1,0 +1,23 @@
+name: Krita native regression
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-26-intel
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: KDE/krita
+          ref: 6f07a90ef5d189da7d5ecf810646b371581ae10e
+          path: native/krita
+          persist-credentials: false
+      - name: Apply MIME guards and empty layer regression
+        run: git -C native/krita apply ../../upstream/krita-*.patch
+      - name: Build Krita and test the clipboard
+        working-directory: native
+        run: bash ../scripts/native-check.sh

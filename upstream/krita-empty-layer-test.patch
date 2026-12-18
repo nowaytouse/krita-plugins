@@ -1,0 +1,29 @@
+--- a/libs/ui/tests/kis_clipboard_test.h
++++ b/libs/ui/tests/kis_clipboard_test.h
+@@ -15,3 +15,4 @@
+ private Q_SLOTS:
++    void testEmptyLayerMime();
+     void testLoadAdaptedFromLayers_data();
+     void testLoadAdaptedFromLayers();
+--- a/libs/ui/tests/kis_clipboard_test.cpp
++++ b/libs/ui/tests/kis_clipboard_test.cpp
+@@ -80,3 +80,19 @@
++#include "kis_mimedata.h"
++
++void KisClipboardTest::testEmptyLayerMime()
++{
++    TestImageWrapper src(QSize(32, 32), QRect(), "transparent");
++    KisNodeSP node = src.paintLayer;
++    KisMimeData empty({node}, src.image, QRect());
++    QVERIFY(empty.imageData().isNull());
++    QVERIFY(empty.data("application/zip").isEmpty());
++
++    src.paintLayer->paintDevice()->fill(QRect(0, 0, 8, 8), src.fillPixel);
++    src.image->waitForDone();
++    KisMimeData painted({node}, src.image, QRect(0, 0, 8, 8));
++    QVERIFY(!qvariant_cast<QImage>(painted.imageData()).isNull());
++}
++
+ 
+ void KisClipboardTest::testLoadAdaptedFromLayers_data()
+ {
