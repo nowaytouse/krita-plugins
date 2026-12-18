@@ -1,14 +1,39 @@
 --- a/libs/ui/tests/kis_clipboard_test.h
 +++ b/libs/ui/tests/kis_clipboard_test.h
-@@ -15,3 +15,4 @@
+@@ -15,3 +15,6 @@
  private Q_SLOTS:
++    void cleanupTestCase();
++    void testEmptyClipboard();
 +    void testEmptyLayerMime();
      void testLoadAdaptedFromLayers_data();
      void testLoadAdaptedFromLayers();
 --- a/libs/ui/tests/kis_clipboard_test.cpp
 +++ b/libs/ui/tests/kis_clipboard_test.cpp
-@@ -80,3 +80,19 @@
+@@ -80,3 +80,42 @@
 +#include "kis_mimedata.h"
++
++void KisClipboardTest::cleanupTestCase()
++{
++    // Qt offscreen retains the last mask past the lifetime of Krita's tile store.
++    if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
++        qApp->clipboard()->clear();
++    }
++}
++
++void KisClipboardTest::testEmptyClipboard()
++{
++    if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
++        QSKIP("Run with an isolated offscreen clipboard");
++    }
++    qApp->clipboard()->clear();
++    const auto *clipboard = KisClipboard::instance();
++    QVERIFY(!clipboard->hasClip());
++    QVERIFY(!clipboard->hasImage());
++    QVERIFY(!clipboard->hasLayers());
++    QVERIFY(!clipboard->hasLayerStyles());
++    QVERIFY(!clipboard->layersMimeData());
++    QVERIFY(!clipboard->hasUrls());
++}
 +
 +void KisClipboardTest::testEmptyLayerMime()
 +{

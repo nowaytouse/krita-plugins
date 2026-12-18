@@ -1,9 +1,38 @@
 name: Krita native regression
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 1 * * 1'
 permissions:
   contents: read
 jobs:
+  drift:
+    runs-on: ubuntu-latest
+    outputs:
+      upstream: ${{ steps.inspect.outputs.upstream }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check patches on one upstream snapshot without running upstream code
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=$(gh api repos/KDE/krita/commits/master --jq .sha)
+          [[ "$ref" =~ ^[a-f0-9]{40}$ ]]
+          echo "Krita $ref"
+          mkdir -p snapshot/libs/ui/tests
+          cd snapshot
+          git init -q
+          for file in kis_clipboard.cc kis_mimedata.cpp tests/kis_clipboard_test.h tests/kis_clipboard_test.cpp; do
+            curl --retry 2 --fail --silent --show-error "https://raw.githubusercontent.com/KDE/krita/$ref/libs/ui/$file" -o "libs/ui/$file"
+          done
+          git apply --check ../upstream/krita-*.patch
+          echo "upstream=$ref" >> "$GITHUB_OUTPUT"
   native:
+    needs: drift
+    if: "!cancelled() && (github.event_name == 'workflow_dispatch' || (needs.drift.result == 'success' && needs.drift.outputs.upstream != ''))"
     runs-on: macos-26-intel
     timeout-minutes: 150
     steps:
@@ -13,7 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: KDE/krita
-          ref: 6f07a90ef5d189da7d5ecf810646b371581ae10e
+          ref: ${{ github.event_name == 'schedule' && needs.drift.outputs.upstream || '6f07a90ef5d189da7d5ecf810646b371581ae10e' }}
           path: native/krita
           persist-credentials: false
       - name: Apply MIME guards and empty layer regression
@@ -21,4 +50,6 @@ jobs:
         run: git apply ../../upstream/krita-*.patch
       - name: Build Krita and test the clipboard
         working-directory: native
-        run: bash ../scripts/native-check.sh
+        run: |
+          brew list --versions shared-mime-info || brew install shared-mime-info
+          bash ../scripts/native-check.sh

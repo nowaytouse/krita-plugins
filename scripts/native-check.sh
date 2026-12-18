@@ -20,5 +20,24 @@ cmake -G Ninja -S krita -B build -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_WITH_QT6=ON -DALLOW_UNSTABLE=QT6 -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
     -DCMAKE_TOOLCHAIN_FILE="$root/deps/tools/macos-toolchain-krita.cmake" \
     -DCMAKE_INSTALL_PREFIX="$root/_install" -DBUILD_TESTING=ON -DHIDE_SAFE_ASSERTS=OFF
-cmake --build build --parallel 3 --target kis_clipboard_test krita
-QT_QPA_PLATFORM=offscreen ctest --test-dir build -R 'kis_clipboard_test$' --no-tests=error --output-on-failure
+cmake --build build --parallel 3 --target kis_clipboard_test krita \
+    kritalcmsengine kritadefaultpaintops kritakraimport kritakraexport kritapngimport kritapngexport \
+    krita_shape_image krita_shape_paths
+cmake --install build/krita/data
+mkdir -p _install/lib/kritaplugins
+cp build/bin/*.so _install/lib/kritaplugins/
+test -d _install/share/kritaplugins || ln -s ../lib/kritaplugins _install/share/kritaplugins
+export KIS_TEST_PREFIX_PATH="$root/_install"
+mime="$(brew --prefix)/share/mime/packages/freedesktop.org.xml"
+home=$(mktemp -d "$root/test-home.XXXXXXXX")
+trap 'rm -rf -- "$home"' EXIT
+# Qt's test mode searches .qttest. Without shared MIME data the PNG import
+# test opens a modal unsupported-format dialog on the offscreen platform.
+for base in "$home" "$home/.qttest"; do
+    mkdir -p "$base/Library/Application Support/mime/packages"
+    cp "$mime" "$base/Library/Application Support/mime/packages/"
+done
+export HOME="$home" CFFIXED_USER_HOME="$home" QT_QPA_PLATFORM=offscreen
+ditto build/bin/krita.app _install/bin/krita.app
+_install/bin/krita.app/Contents/MacOS/krita --version
+ctest --test-dir build -R 'kis_clipboard_test$' --no-tests=error --output-on-failure --timeout 600
