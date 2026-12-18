@@ -17,6 +17,7 @@ source ./base-env
 source ./env
 export MACOSX_DEPLOYMENT_TARGET=12
 cmake -G Ninja -S krita -B build -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_WITH_QT6=ON -DALLOW_UNSTABLE=QT6 -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
     -DCMAKE_TOOLCHAIN_FILE="$root/deps/tools/macos-toolchain-krita.cmake" \
     -DCMAKE_INSTALL_PREFIX="$root/_install" -DBUILD_TESTING=ON -DHIDE_SAFE_ASSERTS=OFF
 cmake --build build --parallel 3 --target kis_clipboard_test krita
