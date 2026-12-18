@@ -17,7 +17,8 @@ jobs:
           path: native/krita
           persist-credentials: false
       - name: Apply MIME guards and empty layer regression
-        run: git -C native/krita apply ../../upstream/krita-*.patch
+        working-directory: native/krita
+        run: git apply ../../upstream/krita-*.patch
       - name: Build Krita and test the clipboard
         working-directory: native
         run: bash ../scripts/native-check.sh
