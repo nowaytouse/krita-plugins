@@ -10,6 +10,8 @@ cp target/debug/krita-shelf target/debug/krita-plugins "$app/Contents/MacOS/"
 cp plugins.json extras.json brushes.json LICENSE "$resources/"
 cp patches/*.patch "$resources/patches/"
 cp crates/processor/src/update.py crates/processor/src/management.py crates/processor/src/bundles.py "$resources/crates/processor/src/"
+cp crates/processor/src/assets.py "$resources/crates/processor/src/"
+python3 -I -B scripts/pack-trial.py target
 cat > "$app/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

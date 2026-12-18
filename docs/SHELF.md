@@ -17,7 +17,11 @@ Keep the Windows executables and Resources together. The macOS build has a local
 
 启动时只读取本机。点「检查更新」比较 GitHub 维护版及审核过的笔刷清单。作者网页、维护版、手动维护、本地保留与未安装分别展示。笔刷缩略图来自本地包内的 preview.png。素材页提供笔刷预设、笔尖、纹理、调色板、渐变、工作区和窗口布局的目录入口。文件计数不代表 Krita 已启用的资源数量。
 
-先保存作品、退出 Krita、刷新本地状态，再进行写入。不要同时运行 Topgrade。常用操作也能通过 `cargo plugins` 执行。
+「素材库」按页只读打开 Krita 的 resourcecache.sqlite。可在网格与列表间切换，输入名称、文件名、标签或来源，按回车搜索。按类型和内容摘要合并显示，保留原文件及引用。收藏保存在本机维护目录的 shelf-stars.json。检查更新后点「详情」可看待更新项和维护版发布说明。入口与安装指纹的检查结果不能保证插件能在当前 Python 或 Qt 中加载。
+
+在笔刷预设上点「设为对比基准」，再选另一支，看能核验的标量参数差异。曲线、纹理和嵌入资源仍可能改变笔触。试画需要 Krita 6 和可选的 Shelf Trial。通过「工具 → 脚本 → 从文件导入 Python 插件」导入构建产生的 `Shelf-Trial.zip`（macOS 在 target 下，Windows 与 exe 同目录），启用并重启。Shelf 点「试画」后在 Krita 执行「工具 → 脚本 → Shelf 试画」。插件只在手动执行时读取本机选择，按名称和文件名匹配并新建 1280 × 800 画布。重名且文件名也相同时仍取决于 Krita 的资源选择。
+
+先保存作品、退出 Krita、刷新本地状态，再进行安装或修改插件。不要同时运行 Topgrade。常用操作也能通过 `cargo plugins` 执行。
 
 | 操作 | 参数 | 行为 |
 | --- | --- | --- |
@@ -26,12 +30,19 @@ Keep the Windows executables and Resources together. The macOS build has a local
 | 启停 | `enable MODULE`、`disable MODULE` | 只改 kritarc 的 [python] 开关，下次启动生效 |
 | 卸载与还原 | `uninstall MODULE`、`restore MODULE` | 核对安装指纹后移入维护目录 removed，保留设置。还原后保持停用 |
 | 修复模式 | `repair`、`resume` | 记录已启用的用户目录插件并停用，测试后恢复。缺件会明确跳过。修复期间暂停 Shelf 更新 |
+| 分组排查 | `passed`、`reproduced` | 重启复测同一步骤，退出后刷新，反馈「未复现」或「仍复现」。每轮只启用初始集合的一部分，随时可恢复 |
 | 健康检查 | `diagnose` | 比较散装资源内容，检查已有共享库。macOS 额外在本地分析最多五份 Krita 崩溃报告 |
 | 跨设备配置 | `export`、`import` | 只交换清单中插件的开关。导出替换维护目录的 plugin-profile.json，复制到另一台机器后导入。仅导入可信文件 |
 
 MODULE 为清单中的模块名，例如 `timer_watch`。维护目录在默认资源目录旁，名为 `krita-plugin-maintenance`。macOS 使用 `~/Library/Application Support`，Windows 使用 `%APPDATA%`。配置开关读取 macOS 的 `~/Library/Preferences/kritarc` 或 Windows 的 `%LOCALAPPDATA%\kritarc`。个人路径、作品和插件密钥不会随开关导出。完整的可选模板仍通过[手动解锁](PROFILE.md)提供。
 
 修复模式适合排除 Python 插件影响。用空白画布重复同样的操作，再退出 Krita 并恢复启用状态。如果停用后仍能复现，请检查 Krita、Qt 和系统调用栈。遇到中断遗留的 pending-update 时先核对其中的原件，程序会拒绝继续写入。
+
+分组排查假设问题由单个插件稳定触发。间歇故障、多插件交互和本体崩溃需要单独验证。健康检查里的同名符号仅供定位。不要把候选当成已确认的原因。
+
+## Public catalog
+
+Browse [plugin origins and licenses](../THIRD_PARTY_NOTICES.md) and [brush sources](../brushes.json) or [submit a resource](https://github.com/nowaytouse/krita-plugins/issues/new?template=material.yml). The form opens a public issue. Only share public links. Before adding a source, verify the author's origin, license, attribution, redistribution and modification rights, exact revision or checksum, and supported Krita versions. Keep uncertain assets link-only. Submission never triggers an install or a build.
 
 ## Native crash investigation
 

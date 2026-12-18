@@ -12,7 +12,9 @@ try {
     Copy-Item target/debug/krita-shelf.exe, target/debug/krita-plugins.exe -Destination $app
     Copy-Item plugins.json, extras.json, brushes.json, LICENSE -Destination $resources
     Copy-Item patches/*.patch -Destination "$resources/patches"
-    Copy-Item "$source/update.py", "$source/bundles.py", "$source/management.py" -Destination "$resources/$source"
+    Copy-Item "$source/update.py", "$source/bundles.py", "$source/management.py", "$source/assets.py" -Destination "$resources/$source"
+    python -I -B scripts/pack-trial.py $app
+    if ($LASTEXITCODE) { throw "Trial packaging failed" }
     Write-Output (Resolve-Path "$app/krita-shelf.exe")
 } finally {
     Pop-Location

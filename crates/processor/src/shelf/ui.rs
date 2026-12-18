@@ -2,6 +2,7 @@ use super::library::{self, Item, Job, Library};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use gpui::{prelude::*, *};
 use std::sync::Arc;
+mod gallery;
 
 const INK: u32 = 0x252437;
 const MUTED: u32 = 0x696879;
@@ -11,6 +12,7 @@ const TINT: u32 = 0xf0edff;
 
 #[derive(Default)]
 struct Shelf {
+    gallery: gallery::Gallery,
     library: Library,
     tab: usize,
     selected: usize,
@@ -49,6 +51,21 @@ fn button(id: &'static str, text: &str, primary: bool) -> Stateful<Div> {
 }
 
 fn tile(item: &Item, side: f32) -> Div {
+    if !item.preview.is_empty()
+        && let Ok(bytes) = STANDARD.decode(&item.preview)
+    {
+        return row()
+            .size(px(side))
+            .flex_shrink_0()
+            .rounded_lg()
+            .bg(rgb(0xf3f3f7))
+            .child(
+                img(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)))
+                    .size_full()
+                    .object_fit(ObjectFit::Contain)
+                    .rounded_lg(),
+            );
+    }
     let (name, _, color) = item.label();
     row()
         .size(px(side))
@@ -93,7 +110,11 @@ impl Shelf {
                 let job = this.busy.take().unwrap();
                 match result {
                     Ok((library, message)) => {
-                        if let Some(lib) = library {
+                        if matches!(job, Job::Browse(_)) {
+                            this.gallery.assets = library.unwrap();
+                            this.selected = 0;
+                            this.tab = 5;
+                        } else if let Some(lib) = library {
                             let old = this.library.rows.get(this.selected);
                             this.selected = lib
                                 .rows
@@ -153,7 +174,9 @@ impl Shelf {
         let btn = button(id, job.title(), primary);
         if self.busy.is_some()
             || (job.writes() && (self.library.rows.is_empty() || self.library.running))
-            || (self.library.repair && job.writes() && job != Job::Resume)
+            || (self.library.repair
+                && job.writes()
+                && !matches!(job, Job::Resume | Job::Passed | Job::Reproduced))
         {
             return btn.opacity(0.45).cursor_default();
         }
@@ -166,6 +189,7 @@ impl Shelf {
                 Job::Restore(name) => format!("将 {name} 还原至插件目录，保持停用。"),
                 Job::Repair => "暂时关闭资源目录中已启用的 Python 插件。请重新启动 Krita 测试，退出后再恢复。".into(),
                 Job::Resume => "还原修复前启用的插件。".into(),
+                Job::Passed | Job::Reproduced => format!("本轮测试{}。将按单个故障插件假设分组启用，请重启 Krita 重试相同步骤。",job.title()),
                 Job::Export => "仅导出清单中已安装插件的开关，替换维护目录下的 plugin-profile.json。".into(),
                 Job::Import => "从维护目录的 plugin-profile.json 应用开关，可能启用已安装的 Python 代码。请先确认文件来源。".into(),
                 Job::Update(name) => format!("只更新 {name}。若检测到本地改动，将保留现有文件。"),
@@ -200,6 +224,8 @@ impl Shelf {
         let (title, description, _) = item.label();
         let (status, color) = item.badge();
         let mut panel = column()
+            .flex_shrink_0()
+            .w_full()
             .gap_4()
             .child(
                 row().justify_between().child(tile(item, 62.)).child(
@@ -227,16 +253,24 @@ impl Shelf {
                     .rounded_lg()
                     .bg(rgb(0xf7f7fa))
                     .child(muted("原始来源"))
-                    .child(item.origin().to_string())
+                    .child(div().truncate().child(item.origin().to_string()))
                     .when(!item.pin.is_empty(), |d| {
-                        d.child(muted("清单锁定版本 / 摘要"))
-                            .child(item.pin.chars().take(16).collect::<String>())
+                        d.child(muted(if item.category.is_empty() {
+                            "清单锁定版本 / 摘要"
+                        } else {
+                            "资源摘要"
+                        }))
+                        .child(item.pin.chars().take(16).collect::<String>())
                     })
                     .when(!item.version.is_empty(), |d| {
                         d.child(muted("本机维护版记录"))
                             .child(format!("v{}", item.version))
                     }),
             );
+        panel = panel.child(self.tools_for(item, cx));
+        if !item.category.is_empty() {
+            return panel.child(self.asset_details(item, cx));
+        }
         if item.kind == "folder" {
             if let Ok(root) = library::resource_dir() {
                 panel = panel.child(Self::link(
@@ -272,6 +306,16 @@ impl Shelf {
             ));
         }
         panel = panel.child(links);
+        if item.plugin() {
+            panel = panel.child(muted(match item.status.as_str() {
+                "tracked" | "update" | "current" => {
+                    "本机检查 2/2 · 入口和安装指纹一致，仍需在 Krita 验证加载。"
+                }
+                "broken" => "本机检查 0/2 · 入口或文件检查失败，建议先停用。",
+                "local" => "本地文件缺少一致的维护记录，更新时会保留。",
+                _ => "尚未验证本地兼容性。",
+            }));
+        }
         if item.plugin()
             && !item.url.is_empty()
             && !matches!(item.status.as_str(), "removed" | "absent" | "unreleased")
@@ -369,13 +413,15 @@ impl Render for Shelf {
             .child(self.action("refresh", Job::Read, false, cx))
             .child(self.action("check", Job::Check, false, cx))
             .child(self.action("all", Job::All, true, cx));
-        let mut tabs = row().mb_2().gap_1();
-        for (tab, label) in ["插件", "笔刷", "可更新", "手动与本地", "素材"]
+        let mut tabs = row().mb_2().gap_1().flex_wrap();
+        for (tab, label) in ["插件", "笔刷包", "可更新", "手动与本地", "目录", "素材库"]
             .into_iter()
             .enumerate()
         {
             let count = lib.rows.iter().filter(|i| matches_tab(i, tab)).count();
-            let count = if tab == 2 && lib.release.is_empty() {
+            let count = if tab == 5 {
+                String::new()
+            } else if tab == 2 && lib.release.is_empty() {
                 "·".into()
             } else {
                 count.to_string()
@@ -395,6 +441,13 @@ impl Render for Shelf {
                     })
                     .child(format!("{label}  {count}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.busy.is_some() {
+                            return;
+                        }
+                        if tab == 5 {
+                            this.browse(0, cx);
+                            return;
+                        }
                         this.tab = tab;
                         this.selected = this
                             .library
@@ -406,19 +459,69 @@ impl Render for Shelf {
                     })),
             );
         }
+        let bar = self.search_bar(cx);
+        let tabs = column().flex_shrink_0().child(tabs).child(bar);
         let mut list = column().id(("list", self.tab)).flex_1().overflow_y_scroll();
+        let lib = if self.tab == 5 {
+            &self.gallery.assets
+        } else {
+            lib
+        };
         let mut selected = None;
-        for (n, item) in lib
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| matches_tab(i, self.tab))
-        {
+        let grid = self.tab == 5 && !self.gallery.compact;
+        let mut cards = row().flex_shrink_0().gap_0();
+        for (n, item) in lib.rows.iter().enumerate().filter(|(_, i)| {
+            self.tab == 5
+                || (matches_tab(i, self.tab)
+                    && i.matches(&self.gallery.query)
+                    && (!self.gallery.starred || self.gallery.favorites.contains(&i.key())))
+        }) {
             let (title, info, _) = item.label();
             let (badge, color) = item.badge();
             let active = n == self.selected;
             if active || selected.is_none() {
                 selected = Some(item);
+            }
+            if grid {
+                let label = if self.gallery.favorites.contains(&item.key()) {
+                    format!("★ {title}")
+                } else {
+                    title.to_string()
+                };
+                cards = cards.child(
+                    column()
+                        .id(("asset", n))
+                        .w(relative(1.0 / 3.0))
+                        .p_2()
+                        .rounded_lg()
+                        .cursor_pointer()
+                        .gap_1()
+                        .when(active, |d| d.bg(rgb(TINT)))
+                        .when(!active, |d| d.hover(|d| d.bg(rgb(0xf6f6fa))))
+                        .child(
+                            row()
+                                .bg(rgb(0xf3f3f7))
+                                .rounded_lg()
+                                .justify_center()
+                                .child(tile(item, 104.)),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(label),
+                        )
+                        .child(muted(format!("{} · {}", item.category, item.origin())).truncate())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.selected = n;
+                            cx.notify()
+                        })),
+                );
+                if n % 3 == 2 || n + 1 == lib.rows.len() {
+                    list = list.child(cards);
+                    cards = row().flex_shrink_0().gap_0();
+                }
+                continue;
             }
             list = list.child(
                 row()
@@ -431,19 +534,27 @@ impl Render for Shelf {
                     .cursor_pointer()
                     .when(active, |d| d.bg(rgb(TINT)))
                     .when(!active, |d| d.hover(|d| d.bg(rgb(0xf6f6fa))))
-                    .child(tile(item, 40.))
+                    .child(tile(item, 50.))
                     .child(
                         column()
                             .flex_1()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title.to_string()),
-                            )
+                            .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(
+                                if self.gallery.favorites.contains(&item.key()) {
+                                    format!("★ {title}")
+                                } else {
+                                    title.to_string()
+                                },
+                            ))
                             .child(
                                 muted(if item.plugin() {
                                     info.to_owned()
+                                } else if self.tab == 5 {
+                                    format!(
+                                        "{} · {}  {}",
+                                        item.category,
+                                        item.origin(),
+                                        item.labels
+                                    )
                                 } else {
                                     item.origin().to_owned()
                                 })
@@ -498,13 +609,32 @@ impl Render for Shelf {
             .child(self.action("diagnose", Job::Diagnose, false, cx))
             .child(self.action(
                 "repair",
-                if lib.repair { Job::Resume } else { Job::Repair },
-                lib.repair,
+                if self.library.repair {
+                    Job::Resume
+                } else {
+                    Job::Repair
+                },
+                self.library.repair,
                 cx,
             ))
             .child(div().flex_1())
             .child(self.action("export", Job::Export, false, cx))
             .child(self.action("import", Job::Import, false, cx));
+        if self.library.repair {
+            tools = tools
+                .child(self.action("passed", Job::Passed, false, cx))
+                .child(self.action("reproduced", Job::Reproduced, false, cx));
+        } else {
+            tools = tools.child(Self::link(
+                "contribute",
+                "投稿 ↗",
+                format!(
+                    "{}/issues/new?template=material.yml",
+                    env!("CARGO_PKG_REPOSITORY")
+                ),
+                cx,
+            ));
+        }
         if let Ok(root) = library::resource_dir() {
             let state = root.with_file_name("krita-plugin-maintenance");
             if state.is_dir() {
@@ -520,7 +650,17 @@ impl Render for Shelf {
             .flex()
             .flex_1()
             .min_h_0()
-            .child(column().flex_1().p_4().child(tabs).child(list))
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .p_4()
+                    .when(self.library.repair, |d| {
+                        d.child(muted(self.library.hint.clone()))
+                    })
+                    .child(tabs)
+                    .child(list),
+            )
             .child(details);
         let status = row()
             .px_5()
@@ -590,6 +730,7 @@ pub fn launch() {
             |window, cx| {
                 let view = cx.new(|cx| {
                     let mut shelf = Shelf::default();
+                    shelf.gallery.load(cx);
                     shelf.start(Job::Read, cx);
                     shelf
                 });

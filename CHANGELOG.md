@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Browse indexed materials in Krita Shelf, filter by tags and sources, save local favorites and compare preset settings. Try a brush on a fresh document with the optional Shelf Trial plugin.
+- Inspect release notes and local plugin checks, narrow down reproducible failures in repair mode and submit public sources for review.
+- Check upstream MIME patch drift separately from signed Krita updates.
+
 ## 0.2.0 (2026-12-17)
 
 - Add Shortcut Composer, Comics Preview Docker, Brush Variants and AI Diffusion. Track the Mutator source and the official AI client release alongside Git branch checks.

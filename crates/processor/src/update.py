@@ -207,11 +207,11 @@ def latest_release(receipt):
     version = list(map(int, tag[1:].split(".")))
     require(version >= version_parts(receipt.get("version")), "Refusing an older release")
     assets = {a["name"]: a for a in release["assets"]}
-    return tag, version, assets
+    return tag, version, assets, (release.get("body") or "")[:2400]
 
 
 def prepare_plugins(root, modules, receipt, work, dist, *, install=False):
-    tag, version, assets = latest_release(receipt)
+    tag, version, assets, _ = latest_release(receipt)
 
     def asset(name):
         item = assets[name]
@@ -516,7 +516,7 @@ def inventory(root, modules, online, rc=None):
             "Invalid Krita installation or maintenance path")
     require(not os.path.lexists(state/"pending-update"), "Interrupted update: inspect pending-update")
     receipt = json.loads(record.read_text()) if record.exists() else {}
-    tag, _, assets = latest_release(receipt) if online else ("", [], {})
+    tag, _, assets, notes = latest_release(receipt) if online else ("", [], {}, "")
     remote = remote_brushes() if online else {}
     rows = []
     flags = manage["flags"](manage["settings"](root, rc))[0] if rc else {}
@@ -597,7 +597,17 @@ def inventory(root, modules, online, rc=None):
                 count = sum(f.is_file() and not f.name.startswith(".") and f.suffix != ".tag" for f in path.iterdir())
                 rows.append(dict(name=directory, kind="folder", status="folder",
                                  source=f"{count} 个文件", url="", pin="", version=""))
-    return dict(rows=rows, release=tag, running=running(), repair=(state/"repair.json").exists())
+    repair = state/"repair.json"
+    hint = ""
+    if os.path.lexists(repair):
+        group = manage["repair_state"](repair)
+        if len(group["suspects"]) == 1:
+            hint = "待单独验证（可能存在插件冲突） " + group["suspects"][0]
+        elif group["testing"]:
+            hint = "本组启用 " + ", ".join(group["testing"])
+        else:
+            hint = "第三方插件已关闭，请先验证基线"
+    return dict(rows=rows, release=tag, notes=notes, running=running(), repair=bool(hint), hint=hint)
 
 
 if __name__ == "__main__":
@@ -629,7 +639,8 @@ if __name__ == "__main__":
         manage["diagnostics"](root)
         if (root/bundles["POOL"]).exists():
             bundles["verify_library"](root)
-    elif mode in ("--enable", "--disable", "--uninstall", "--restore", "--repair", "--resume", "--export", "--import"):
+    elif mode in ("--enable", "--disable", "--uninstall", "--restore", "--repair", "--resume",
+                  "--passed", "--reproduced", "--export", "--import"):
         update(root, args, action=mode[2:], rc=rc)
     elif mode in ("--install", "--update"):
         require(len(args) == 1 and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", args[0]),

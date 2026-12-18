@@ -4,14 +4,32 @@ use std::{env, path::PathBuf, process::Command};
 
 #[derive(Default, Deserialize)]
 pub struct Library {
+    #[serde(default)]
+    pub total: usize,
+    #[serde(default)]
+    pub page: usize,
+    #[serde(default)]
+    pub pages: usize,
     pub rows: Vec<Item>,
     pub release: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub hint: String,
     pub running: bool,
     pub repair: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 pub struct Item {
+    #[serde(default)]
+    pub labels: String,
+    #[serde(default)]
+    pub filename: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, String>,
     pub name: String,
     pub kind: String,
     pub status: String,
@@ -26,6 +44,35 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn key(&self) -> String {
+        if self.category.is_empty() {
+            format!(
+                "{}/{}",
+                if self.plugin() { "plugin" } else { "pack" },
+                self.name
+            )
+        } else {
+            format!("{}/{}", self.kind, self.pin)
+        }
+    }
+    pub fn matches(&self, query: &str) -> bool {
+        let (name, desc, _) = self.label();
+        let fields = [
+            name,
+            desc,
+            &self.name,
+            self.origin(),
+            &self.url,
+            self.badge().0,
+            &self.labels,
+        ]
+        .join(" ")
+        .to_lowercase();
+        query
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| fields.contains(word))
+    }
     pub fn plugin(&self) -> bool {
         self.kind == "plugin"
     }
@@ -80,6 +127,7 @@ impl Item {
     pub fn badge(&self) -> (&'static str, u32) {
         match self.status.as_str() {
             "current" => ("已是最新", 0x13745c),
+            "indexed" => ("已索引", 0x13745c),
             "folder" => ("素材目录", 0x276382),
             "removed" => ("已移出", 0x696879),
             "broken" => ("文件异常", 0x953a32),
@@ -106,6 +154,7 @@ impl Item {
 
 #[derive(Clone, PartialEq)]
 pub enum Job {
+    Browse(String),
     Read,
     Check,
     Verify,
@@ -116,6 +165,8 @@ pub enum Job {
     Uninstall(String),
     Restore(String),
     Repair,
+    Passed,
+    Reproduced,
     Resume,
     Export,
     Import,
@@ -126,11 +177,12 @@ impl Job {
     pub fn writes(&self) -> bool {
         !matches!(
             self,
-            Self::Read | Self::Check | Self::Verify | Self::Diagnose
+            Self::Read | Self::Check | Self::Verify | Self::Diagnose | Self::Browse(_)
         )
     }
     pub fn title(&self) -> &'static str {
         match self {
+            Self::Browse(_) => "浏览素材",
             Self::Read => "刷新本地",
             Self::Check => "检查更新",
             Self::Verify => "验证笔刷库",
@@ -142,6 +194,8 @@ impl Job {
             Self::Uninstall(_) => "卸载",
             Self::Restore(_) => "恢复插件",
             Self::Repair => "进入修复模式",
+            Self::Passed => "未复现",
+            Self::Reproduced => "仍复现",
             Self::Resume => "恢复启用状态",
             Self::Export => "导出配置",
             Self::Import => "导入配置",
@@ -172,7 +226,53 @@ impl Job {
             "PATH",
             "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         );
+        if let Self::Browse(request) = self {
+            use std::io::Write;
+            use std::process::Stdio;
+            let mut python = Command::new(if cfg!(windows) {
+                "python.exe"
+            } else {
+                "python3"
+            });
+            python.current_dir(cmd.get_current_dir().unwrap()).args([
+                "-X",
+                "utf8",
+                "-I",
+                "-B",
+                "crates/processor/src/assets.py",
+            ]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                python.creation_flags(0x08000000);
+            }
+            #[cfg(target_os = "macos")]
+            python.env(
+                "PATH",
+                "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            );
+            let mut child = python
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            let sent = child.stdin.take().unwrap().write_all(request.as_bytes());
+            let out = child.wait_with_output()?;
+            ensure!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            sent?;
+            let page: Library = serde_json::from_slice(&out.stdout)?;
+            let msg = format!(
+                "{} 项素材 · 按类型和内容合并展示 · 原文件保持不变",
+                page.total
+            );
+            return Ok((Some(page), msg));
+        }
         match self {
+            Self::Browse(_) => unreachable!(),
             Self::Read => cmd.arg("inventory"),
             Self::Check => cmd.args(["inventory", "--online"]),
             Self::Verify => cmd.args(["brushes", "verify"]).arg(resource_dir()?),
@@ -185,6 +285,8 @@ impl Job {
             Self::Uninstall(name) => cmd.arg("uninstall").arg(name),
             Self::Restore(name) => cmd.arg("restore").arg(name),
             Self::Repair => cmd.arg("repair"),
+            Self::Passed => cmd.arg("passed"),
+            Self::Reproduced => cmd.arg("reproduced"),
             Self::Resume => cmd.arg("resume"),
             Self::Import => cmd.arg("import"),
             Self::Export => cmd.arg("export"),
@@ -208,10 +310,18 @@ impl Job {
             let log = if *self == Self::Read {
                 "已读取本地资源。点击「检查更新」对比维护版和笔刷清单。".into()
             } else {
-                let count = lib.rows.iter().filter(|i| i.status == "update").count();
+                let updates: Vec<_> = lib
+                    .rows
+                    .iter()
+                    .filter(|i| i.status == "update")
+                    .map(|i| i.name.as_str())
+                    .collect();
                 format!(
-                    "维护版 {}   ·   可更新 {count} 项   ·   手动维护和本地保留项不计入",
-                    lib.release
+                    "维护版 {}   ·   可更新 {} 项   ·   手动维护和本地保留项不计入\n{}\n{}",
+                    lib.release,
+                    updates.len(),
+                    updates.join("、"),
+                    lib.notes
                 )
             };
             return Ok((Some(lib), log));
@@ -265,6 +375,7 @@ mod tests {
             version: String::new(),
             pin: String::new(),
             source: String::new(),
+            ..Default::default()
         };
         assert!(item.action().is_none());
         item.status = "absent".into();

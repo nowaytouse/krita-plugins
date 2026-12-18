@@ -87,6 +87,21 @@ def valid_plugin(folder, name):
     check(config.get("Desktop Entry", "X-KDE-Library", fallback=None) == name, "Wrong module identity")
 
 
+def repair_state(path):
+    check(plain(path), "Unsafe repair state")
+    data = json.loads(path.read_bytes())
+    check(isinstance(data, dict) and data, "Invalid repair state")
+    if not isinstance(data.get("enabled"), dict):
+        data = dict(enabled=data, suspects=sorted(data), testing=[])
+    enabled, suspects, testing = data["enabled"], data["suspects"], data["testing"]
+    check(enabled and all(v is True and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", k)
+                          for k, v in enabled.items()), "Invalid repair plugin")
+    check(isinstance(suspects, list) and suspects and set(suspects) <= enabled.keys()
+          and len(set(suspects)) == len(suspects)
+          and testing in ([], suspects[:len(suspects)//2]), "Invalid repair group")
+    return data
+
+
 def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
     """Caller holds the updater lock. Quarantine moves can be undone without a download."""
     folder = root/"pykrita"
@@ -135,10 +150,26 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
         new = work/dest.name
         new.write_text(json.dumps(values, sort_keys=True, indent=2), encoding="utf-8")
         pairs.append((new, dest))
+    elif mode in ("passed", "reproduced"):
+        values = repair_state(saved)
+        suspects, testing = values["suspects"], values["testing"]
+        check(len(suspects) > 1, "只剩一个候选，请恢复后单独验证。")
+        check(testing or mode == "passed", "全部关闭后仍复现，请检查本体或资源。")
+        for key in values["enabled"]:
+            check(current.get(key, False) == (key in testing), "插件开关发生变化，请恢复后重试。")
+            valid_plugin(folder, key)
+        candidates = testing if mode == "reproduced" else suspects[len(testing):]
+        group = candidates[:len(candidates)//2]
+        values.update(suspects=candidates, testing=group)
+        changes = {key: key in group for key in values["enabled"]}
+        dest = saved
+        new = work/dest.name
+        new.write_text(json.dumps(values, sort_keys=True), encoding="utf-8")
+        pairs.append((new, dest))
     elif mode in ("resume", "import"):
         resume = mode == "resume"
         check(resume or not saved.exists(), "Finish repair mode first")
-        values = json.loads((saved if resume else profile).read_bytes())
+        values = repair_state(saved)["enabled"] if resume else json.loads(profile.read_bytes())
         check(isinstance(values, dict) and values, "Missing plugin states")
         for key, value in values.items():
             check(type(value) is bool and (resume or key in plugins), "Unknown plugin or invalid setting")
@@ -170,7 +201,7 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
         check(settings(root, rc) == after, "Settings verification failed")
         if mode in ("uninstall", "restore"):
             check(fingerprint(target/name) == entry["files"], "Plugin move verification failed")
-        elif mode in ("repair", "export"):
+        elif mode in ("repair", "export", "passed", "reproduced"):
             check(json.loads(dest.read_bytes()) == values, "Profile readback failed")
     if pairs:
         replace(pairs, state/"pending-update", verify)
@@ -197,7 +228,11 @@ def diagnostics(root):
                     hint = "窗口销毁。可在修复模式下对比正常退出。"
                 else:
                     hint = "未分类，需核对崩溃报告。"
-                print(path.stem, hint)
+                modules = [p.stem for p in (root/"pykrita").glob("*.desktop")
+                           if re.fullmatch(r"[A-Za-z0-9_-]+", p.stem)
+                           and re.search(r"(?<!\w)" + re.escape(p.stem) + r"(?:\.|::)", stack)]
+                print(path.stem, hint, "故障栈同名线索（未确认因果）" + ", ".join(modules)
+                      if modules else "未识别插件符号")
             except (KeyError, IndexError, ValueError, TypeError):
                 print(path.stem, "报告无法解析")
     seen = set()

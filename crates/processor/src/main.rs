@@ -321,7 +321,7 @@ fn main() -> Result<()> {
     if args.is_empty() || args == ["--help"] {
         println!("cargo plugins inventory [--online] | install MODULE | update [MODULE]");
         println!(
-            "cargo plugins enable|disable|uninstall|restore MODULE | repair | resume | diagnose | export | import"
+            "cargo plugins enable|disable|uninstall|restore MODULE | repair | passed | reproduced | resume | diagnose | export | import"
         );
         println!(
             "cargo plugins <check|sync|package> [module]\ncargo plugins update: maintain installed forks and reviewed brushes\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins brushes split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
@@ -349,7 +349,15 @@ fn main() -> Result<()> {
     if single
         || matches!(
             mode,
-            "update" | "inventory" | "repair" | "resume" | "diagnose" | "export" | "import"
+            "update"
+                | "inventory"
+                | "repair"
+                | "passed"
+                | "reproduced"
+                | "resume"
+                | "diagnose"
+                | "export"
+                | "import"
         )
     {
         ensure!(

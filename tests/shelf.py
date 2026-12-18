@@ -64,6 +64,82 @@ class Shelf(unittest.TestCase):
         self.assertEqual(self.rc.read_bytes(), self.body.replace(b"x=1", b"x=2"))
         self.assertFalse((self.state/"repair.json").exists())
 
+    def test_isolate(self):
+        original = self.body.replace(b"[Keep]", b"enable_beta=true\r\nenable_zulu=true\r\n[Keep]")
+        self.rc.write_bytes(original)
+        for key in ("beta", "zulu"):
+            (self.folder/key).mkdir()
+            (self.folder/key/"__init__.py").touch()
+            (self.folder/(key+".desktop")).write_text("[Desktop Entry]\nX-KDE-Library="+key+"\n")
+        self.act("repair")
+        with self.assertRaises(ValueError):
+            self.act("reproduced")
+        self.act("passed")
+        self.assertIn(b"enable_beta=true", self.rc.read_bytes())
+        self.act("passed")
+        self.assertIn(b"enable_timer_watch=true", self.rc.read_bytes())
+        self.act("reproduced")
+        self.assertIn(name, scope["inventory"](self.root, [name], False, self.rc)["hint"])
+        self.act("resume")
+        self.assertEqual(self.rc.read_bytes(), original)
+
+    def test_assets(self):
+        import hashlib
+        import sqlite3
+        import zlib
+        from zipfile import ZipFile
+        assets = runpy.run_path("crates/processor/src/assets.py")
+        text = b'preset\0\0' + zlib.compress(b'<Preset paintopid="ink"><param name="size">12</param>'
+                                          b'<param name="hash"><![CDATA[a\x1cb]]></param></Preset>')
+        data = b"\x89PNG\r\n\x1a\n" + len(text).to_bytes(4, "big") + b"zTXt" + text + bytes(4)
+        digest = hashlib.md5(data, usedforsecurity=False).hexdigest()
+        with ZipFile(self.root/"demo.bundle", "w") as bundle:
+            bundle.writestr("paintoppresets/demo.kpp", data)
+        db = sqlite3.connect(self.root/"resourcecache.sqlite")
+        db.executescript("""
+            CREATE TABLE tags AS SELECT 1 id, 'Inking' name, 1 active;
+            CREATE TABLE resource_tags AS SELECT 1 resource_id, 1 tag_id, 1 active;
+            CREATE TABLE storages AS SELECT 1 id,'demo.bundle' location,1 active;
+            CREATE TABLE resource_types AS SELECT 1 id,'paintoppresets' name;
+            CREATE TABLE resources(id, name, filename, md5sum, resource_type_id, storage_id, status, temporary, thumbnail);
+        """)
+        for i in (1,2,3):
+            db.execute("INSERT INTO resources VALUES (?, 'Pen','demo.kpp',?,1,1,?,0,NULL)",
+                       (i, digest if i < 3 else "old", int(i < 3)))
+        db.commit()
+        db.close()
+        def browse(**kw):
+            return assets["page"](self.root, dict(page=3, **kw), manage["plain"])
+        self.assertEqual(browse()["total"], 1)
+        self.assertEqual(browse(query="inkING pen")["rows"][0]["params"], {"引擎":"ink","size":"12"})
+        self.assertEqual(browse(starred=True)["total"], 0)
+        self.assertEqual(browse(starred=True, favorites=["paintoppresets/"+digest])["total"], 1)
+        for pack, expected in [("../demo.bundle", digest), ("demo.bundle", "old")]:
+            self.assertFalse(assets["preset_info"](self.root, pack, "demo.kpp", expected, manage["plain"]))
+
+    def test_trial_bridge(self):
+        from unittest.mock import MagicMock
+        fake = MagicMock()
+        class Extension:
+            def __init__(self, parent):
+                self.parent = parent
+        fake.Extension = Extension
+        with patch.dict(sys.modules, {"krita": fake, "PyQt6.QtWidgets": MagicMock()}):
+            trial = runpy.run_path("trial/shelf_trial/__init__.py")["trial"]
+        app, preset = MagicMock(), MagicMock()
+        app.resources.return_value = {"Pen": preset}
+        preset.filename.return_value = "pen.kpp"
+        request = dict(name="Pen", filename="pen.kpp")
+        with self.assertRaises(ValueError):
+            trial(app, dict(request, filename="different.kpp"))
+        app.createDocument.assert_not_called()
+        view = app.activeWindow().addView.return_value
+        view.currentBrushPreset.return_value = preset
+        trial(app, request)
+        app.activeWindow().addView.assert_called_once_with(app.createDocument.return_value)
+        view.setCurrentBrushPreset.assert_called_once_with(preset)
+        app.activeDocument.assert_not_called()
+
     def test_uninstall(self):
         original = scope["fingerprint"](self.plugin)
         self.act("uninstall")
@@ -108,6 +184,11 @@ class Shelf(unittest.TestCase):
         else:
             resources = Path("target/Krita Shelf/Resources")
             exe = resources.parent/"krita-plugins.exe"
+        self.assertTrue((resources/"crates/processor/src/assets.py").is_file())
+        from zipfile import ZipFile
+        with ZipFile(exe.parent.parent.parent.parent/"Shelf-Trial.zip" if sys.platform == "darwin"
+                     else exe.parent/"Shelf-Trial.zip") as bundle:
+            self.assertEqual(sorted(bundle.namelist()), ["shelf_trial.desktop","shelf_trial/__init__.py"])
         def invoke(*args):
             return subprocess.check_output([exe.resolve(), *args], env=self.env, cwd=resources)
         def enabled():
