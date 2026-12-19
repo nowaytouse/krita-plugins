@@ -188,7 +188,8 @@ class Shelf(unittest.TestCase):
         from zipfile import ZipFile
         with ZipFile(exe.parent.parent.parent.parent/"Shelf-Trial.zip" if sys.platform == "darwin"
                      else exe.parent/"Shelf-Trial.zip") as bundle:
-            self.assertEqual(sorted(bundle.namelist()), ["shelf_trial.desktop","shelf_trial/__init__.py"])
+            self.assertEqual(sorted(bundle.namelist()),
+                             ["shelf_trial.desktop", "shelf_trial/", "shelf_trial/__init__.py"])
         def invoke(*args):
             return subprocess.check_output([exe.resolve(), *args], env=self.env, cwd=resources)
         def enabled():

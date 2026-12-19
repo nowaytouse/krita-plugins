@@ -4,8 +4,10 @@ import builtins
 import hashlib
 import json
 import runpy
+import subprocess
 import sys
 from configparser import ConfigParser
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -65,6 +67,22 @@ def verify(path, module, commit, fork, importer):
                         assert (Path(tmp) / "pykrita" / f).read_bytes() == archive.read(f)
     print("OK", path.name)
 
+def verify_shelf_trial(importer):
+    files = ("shelf_trial.desktop", "shelf_trial/__init__.py")
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run([sys.executable, "-I", "-B", "scripts/pack-trial.py", tmp], check=True)
+        path = root / "Shelf-Trial.zip"
+        resource_dir = root / "resources"
+        resource_dir.mkdir()
+        loader = importer(str(path), str(resource_dir), lambda _: False)
+        with closing(loader.archive):
+            assert [info["name"] for info in loader.import_all()] == ["shelf_trial"]
+        for name in files:
+            assert (resource_dir / "pykrita" / name).read_bytes() == (Path("trial") / name).read_bytes()
+    print("OK Shelf-Trial.zip")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--importer", type=Path, help="directory containing Krita's plugin_importer.py")
@@ -78,6 +96,7 @@ def main():
         sys.dont_write_bytecode = True
         from plugin_importer import PluginImporter
         importer = PluginImporter
+        verify_shelf_trial(importer)
 
     reviewed = json.loads(Path("plugins.json").read_text())
     catalog = reviewed
