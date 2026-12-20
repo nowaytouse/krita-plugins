@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix isolated Git index creation and archive paths when packaging plugins on Windows.
+
 - Browse indexed materials in Krita Shelf, filter by tags and sources, save local favorites and compare preset settings. Try a brush on a fresh document with the optional Shelf Trial plugin.
 - Inspect release notes and local plugin checks, narrow down reproducible failures in repair mode and submit public sources for review.
 - Check upstream MIME patch drift separately from signed Krita updates.

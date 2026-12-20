@@ -124,14 +124,16 @@ fn fetch(dir: &Path, url: &str, sha: &str) -> Result<()> {
 // Apply only to a disposable index. No upstream checkout or plugin code runs here.
 fn fork_tree(dir: &Path, base: &str, patch: Option<&Path>) -> Result<String> {
     let temp = tempfile::tempdir_in(dir)?;
-    let index = temp.path().canonicalize()?.join("index");
+    // Git for Windows cannot create index.lock with a verbatim Win32 path.
+    // Keep canonical paths, omitting the prefix only when it is safe.
+    let index = dunce::canonicalize(temp.path())?.join("index");
     let run = |args: &[&str], patch: Option<&Path>| -> Result<String> {
         let mut cmd = Command::new("git");
         cmd.current_dir(dir)
             .env("GIT_INDEX_FILE", &index)
             .args(args);
         if let Some(path) = patch {
-            cmd.arg(path.canonicalize()?);
+            cmd.arg(dunce::canonicalize(path)?);
         }
         let out = cmd.output()?;
         ensure!(
@@ -239,10 +241,7 @@ fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
         let mut args = vec!["archive", "--format=zip", &stamp, &origin, &output];
         let license;
         if name == "comics_preview_docker" && git(&dir, &["ls-tree", tree, "LICENSE"])?.is_empty() {
-            license = format!(
-                "--add-file={}",
-                Path::new("LICENSE").canonicalize()?.display()
-            );
+            license = format!("--add-file={}", dunce::canonicalize("LICENSE")?.display());
             args.push(&license);
         }
         args.push(tree);
@@ -277,7 +276,7 @@ const EXTRAS: [&str; 2] = ["ai_diffusion", "brush_variants"];
 fn build(specs: &Catalog, out: &Path, extras: &[&str]) -> Result<()> {
     fs::create_dir_all(out)?;
     let stage = tempfile::tempdir_in(out)?;
-    let path = stage.path().canonicalize()?;
+    let path = dunce::canonicalize(stage.path())?;
     let dir = &path;
     let mut sums = String::new();
     for (name, p) in specs {

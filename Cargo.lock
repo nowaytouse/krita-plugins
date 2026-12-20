@@ -2472,6 +2472,7 @@ dependencies = [
  "base64",
  "chacha20poly1305",
  "console",
+ "dunce",
  "gpui",
  "gpui_platform",
  "serde",

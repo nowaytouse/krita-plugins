@@ -21,7 +21,7 @@ fn reject_untrusted_references() {
 
 #[test]
 fn isolated_patch_never_changes_the_upstream_or_applies_partially() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = tempfile::Builder::new().prefix("Krita 路径 ").tempdir()?;
     let dir = tmp.path();
     git(dir, &["init", "--quiet"])?;
     fs::create_dir(dir.join("demo"))?;
@@ -35,7 +35,8 @@ fn isolated_patch_never_changes_the_upstream_or_applies_partially() -> Result<()
     let original = git(dir, &["write-tree"])?;
     validate_tree(dir, &original, "demo")?;
     assert!(validate_tree(dir, &original, "other").is_err());
-    let file = dir.join("change.patch");
+    assert_eq!(fork_tree(dir, &original, None)?, original);
+    let file = dir.join("change with spaces.patch");
     fs::write(
         &file,
         "--- a/demo/__init__.py\n+++ b/demo/__init__.py\n@@ -1 +1 @@\n-old\n+new\n",
