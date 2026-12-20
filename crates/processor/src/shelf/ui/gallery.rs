@@ -266,8 +266,9 @@ impl Shelf {
         let pin = item.clone();
         let name = item.name.clone();
         let filename = item.filename.clone();
+        let digest = item.pin.clone();
         body=body.child(row().child(button("try","试画",true).on_click(cx.listener(move|this,_,_,cx|{
-            match save("shelf-trial.json",&serde_json::json!({"name":name,"filename":filename})){
+            match save("shelf-trial.json",&serde_json::json!({"name":name,"filename":filename,"md5sum":digest})){
                 Ok(())=>{this.message="已选中预设。请在 Krita 的「工具 → 脚本 → Shelf 试画」中打开新画布。首次使用请先导入 Shelf Trial 插件。".into();this.failed=false},
                 Err(e)=>{this.message=e.to_string();this.failed=true}
             }

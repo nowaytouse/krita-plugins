@@ -129,7 +129,27 @@ class Shelf(unittest.TestCase):
         app, preset = MagicMock(), MagicMock()
         app.resources.return_value = {"Pen": preset}
         preset.filename.return_value = "pen.kpp"
-        request = dict(name="Pen", filename="pen.kpp")
+        import sqlite3
+        from contextlib import closing
+        app.getAppDataLocation.return_value = str(self.root)
+        request = dict(name="Pen", filename="pen.kpp", md5sum="brush12")
+        with closing(sqlite3.connect(self.root/"resourcecache.sqlite", isolation_level=None)) as db:
+            db.executescript("""
+                CREATE TABLE resource_types AS SELECT 1 id,'paintoppresets' name;
+                CREATE TABLE storages AS SELECT 1 id,1 active;
+                CREATE TABLE resources(name,filename,md5sum,resource_type_id,storage_id,status,temporary);
+                INSERT INTO resources VALUES ('Pen','pen.kpp','brush12',1,1,1,0),
+                                             ('Pen','pen.kpp','brush42',1,1,1,0);
+            """)
+            with self.assertRaisesRegex(ValueError, "冲突"):
+                trial(app, request)
+            db.execute("DELETE FROM resources WHERE md5sum='brush12'")
+            with self.assertRaisesRegex(ValueError, "变化"):
+                trial(app, request)
+            db.execute("UPDATE resources SET md5sum='brush12'")
+            db.execute("INSERT INTO resources SELECT * FROM resources")
+            with self.assertRaisesRegex(ValueError, "重新选择"):
+                trial(app, dict(name="Pen", filename="pen.kpp"))
         with self.assertRaises(ValueError):
             trial(app, dict(request, filename="different.kpp"))
         app.createDocument.assert_not_called()
