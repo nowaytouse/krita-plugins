@@ -36,7 +36,7 @@ fn commit(s: &str) -> Result<()> {
 }
 
 impl Plugin {
-    fn validate(&self, name: &str) -> Result<()> {
+    fn validate(&self, name: &str, root: &Path) -> Result<()> {
         let parts: Vec<_> = self.repo.split('/').collect();
         ensure!(
             parts.len() == 2 && parts.iter().all(|p| valid_name(p)),
@@ -51,7 +51,7 @@ impl Plugin {
             commit(base)?;
         }
         ensure!(
-            self.patch == Path::new(&format!("patches/{name}.patch")).is_file(),
+            self.patch == root.join(format!("patches/{name}.patch")).is_file(),
             "patch declaration does not match the patches directory"
         );
         Ok(())
@@ -315,6 +315,27 @@ fn build(specs: &Catalog, out: &Path, extras: &[&str]) -> Result<()> {
     Ok(())
 }
 
+// The Windows package can be invoked directly, without Shelf setting its cwd.
+// A broken installation must not pick up a different updater from the caller.
+#[cfg(any(windows, test))]
+fn bundled_root(exe: &Path) -> Result<Option<std::path::PathBuf>> {
+    let resources = exe.with_file_name("Resources");
+    let packaged = exe
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name.eq_ignore_ascii_case("Krita Shelf"));
+    if !packaged && !resources.try_exists()? {
+        return Ok(None);
+    }
+    for file in ["plugins.json", "crates/processor/src/update.py"] {
+        ensure!(
+            resources.join(file).is_file(),
+            "Missing Shelf resource: {file}"
+        );
+    }
+    Ok(Some(resources))
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
@@ -335,17 +356,12 @@ fn main() -> Result<()> {
         return profile::export();
     }
     ensure!(args.len() <= 2, "too many arguments");
-    let mut catalog: Catalog = serde_json::from_str(&fs::read_to_string("plugins.json")?)?;
-    ensure!(!catalog.is_empty(), "empty catalog");
-    for (name, p) in &catalog {
-        p.validate(name).with_context(|| name.clone())?;
-    }
     let mode = args[0].as_str();
     let single = matches!(
         mode,
         "install" | "enable" | "disable" | "uninstall" | "restore"
     ) || (mode == "update" && args.len() == 2);
-    if single
+    let maintenance = single
         || matches!(
             mode,
             "update"
@@ -357,8 +373,23 @@ fn main() -> Result<()> {
                 | "diagnose"
                 | "export"
                 | "import"
-        )
-    {
+        );
+    #[cfg(windows)]
+    let bundle = if maintenance {
+        bundled_root(&env::current_exe()?)?
+    } else {
+        None
+    };
+    #[cfg(not(windows))]
+    let bundle: Option<std::path::PathBuf> = None;
+    let root = bundle.as_deref().unwrap_or(Path::new("."));
+    let mut catalog: Catalog =
+        serde_json::from_str(&fs::read_to_string(root.join("plugins.json"))?)?;
+    ensure!(!catalog.is_empty(), "empty catalog");
+    for (name, p) in &catalog {
+        p.validate(name, root).with_context(|| name.clone())?;
+    }
+    if maintenance {
         ensure!(
             cfg!(any(target_os = "macos", windows)),
             "Krita maintenance requires macOS or Windows"
@@ -368,7 +399,8 @@ fn main() -> Result<()> {
         } else {
             "python3"
         });
-        cmd.args(["-X", "utf8", "-I", "-B", "crates/processor/src/update.py"]);
+        cmd.current_dir(root)
+            .args(["-X", "utf8", "-I", "-B", "crates/processor/src/update.py"]);
         if single {
             let name = args.get(1).context("expected plugin name")?;
             ensure!(

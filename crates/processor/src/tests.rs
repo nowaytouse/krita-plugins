@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn shelf_resolves_bundled_catalog_and_updater_together() -> Result<()> {
+    let app = tempfile::tempdir()?;
+    let exe = app.path().join("krita-plugins.exe");
+    fs::write(app.path().join("krita-shelf.exe"), [])?;
+    assert!(bundled_root(&exe)?.is_none());
+    let exe = app.path().join("Krita Shelf/krita-plugins.exe");
+    assert!(bundled_root(&exe).is_err());
+    let resources = app.path().join("Krita Shelf/Resources");
+    fs::create_dir_all(resources.join("crates/processor/src"))?;
+    fs::write(resources.join("plugins.json"), "{}")?;
+    assert!(bundled_root(&exe).is_err());
+    fs::write(resources.join("crates/processor/src/update.py"), [])?;
+    assert_eq!(bundled_root(&exe)?.as_deref(), Some(resources.as_path()));
+    let plugin = Plugin {
+        repo: "example/brush".into(),
+        branch: "main".into(),
+        upstream: "a".repeat(40),
+        fork_base: None,
+        patch: true,
+    };
+    assert!(plugin.validate("fixture", &resources).is_err());
+    fs::create_dir(resources.join("patches"))?;
+    fs::write(resources.join("patches/fixture.patch"), [])?;
+    plugin.validate("fixture", &resources)?;
+    Ok(())
+}
+
+#[test]
 fn reject_untrusted_references() {
     for invalid in [
         "",
