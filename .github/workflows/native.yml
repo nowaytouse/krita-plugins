@@ -51,5 +51,6 @@ jobs:
       - name: Build Krita and test the clipboard
         working-directory: native
         run: |
-          brew list --versions shared-mime-info || brew install shared-mime-info
+          export MIME_XML="$RUNNER_TEMP/freedesktop.org.xml"
+          bash ../scripts/fetch-mime.sh "$MIME_XML"
           bash ../scripts/native-check.sh

@@ -60,9 +60,24 @@ def preset_info(root, pack, filename, digest, plain):
         return {}
     try:
         if pack:
-            if not re.fullmatch(r"[^/\\:]+\.bundle", pack, re.I) or not plain(root/pack):
+            # Krita indexes bundles recursively and stores their path relative
+            # to the resource directory. Accept those paths without following
+            # links or allowing a component to escape the resource directory.
+            if not isinstance(pack, str) or not plain(root):
                 return {}
-            with ZipFile(root/pack) as z:
+            parts = pack.split("/")
+            if (not re.fullmatch(r"[^/\\:]+\.bundle", parts[-1], re.I)
+                    or any(not part or part != part.rstrip(" .") or not re.fullmatch(r"[^/\\:]+", part)
+                           for part in parts)):
+                return {}
+            path = root
+            for part in parts:
+                path /= part
+                if not plain(path):
+                    return {}
+            if not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
+                return {}
+            with ZipFile(path) as z:
                 member = z.getinfo("paintoppresets/" + filename)
                 if member.file_size > MAX_SIZE:
                     return {}

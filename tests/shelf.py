@@ -117,6 +117,84 @@ class Shelf(unittest.TestCase):
         for pack, expected in [("../demo.bundle", digest), ("demo.bundle", "old")]:
             self.assertFalse(assets["preset_info"](self.root, pack, "demo.kpp", expected, manage["plain"]))
 
+    def test_nested_bundle_parameters(self):
+        from contextlib import closing
+        import hashlib
+        import sqlite3
+        import struct
+        import zlib
+        from zipfile import ZipFile
+        assets = runpy.run_path("crates/processor/src/assets.py")
+
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+        def bundle(pack, preset):
+            # A valid 1×1 RGBA PNG with the same compressed metadata format as a .kpp.
+            data = (b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+                    + chunk(b"zTXt", b"preset\0\0" + zlib.compress(preset))
+                    + chunk(b"IDAT", zlib.compress(bytes(5))) + chunk(b"IEND", b""))
+            pack.parent.mkdir(parents=True, exist_ok=True)
+            with ZipFile(pack, "w") as z:
+                z.writestr("paintoppresets/demo.kpp", data)
+            return hashlib.md5(data, usedforsecurity=False).hexdigest()
+
+        first = "Art Packs/お気に入り/demo.bundle"
+        second = "別の素材/demo.bundle"
+        root_pack = "top.bundle"
+        malformed = "Art Packs/broken.bundle"
+        packs = [first, second, root_pack, malformed, "Art Packs/missing.bundle"]
+        digests = [bundle(self.root/pack, f'<Preset paintopid="ink"><param name="size">{size}</param></Preset>'.encode())
+                   for pack, size in zip(packs[:3], (37, 42, 5))]
+        digests += [bundle(self.root/malformed, b"<Preset"), "missing"]
+        db_path = self.root/"resourcecache.sqlite"
+        with closing(sqlite3.connect(db_path)) as db:
+            db.executescript("""
+                CREATE TABLE tags AS SELECT 1 id, 'Inking' name, 1 active;
+                CREATE TABLE resource_tags AS SELECT 1 resource_id, 1 tag_id, 1 active;
+                CREATE TABLE storages(id, location, active);
+                CREATE TABLE resource_types AS SELECT 1 id, 'paintoppresets' name;
+                CREATE TABLE resources(id, name, filename, md5sum, resource_type_id, storage_id, status, temporary, thumbnail);
+            """)
+            for i, (pack, digest) in enumerate(zip(packs, digests), 1):
+                db.execute("INSERT INTO storages VALUES (?, ?, 1)", (i, pack))
+                db.execute("INSERT INTO resources VALUES (?, ?, 'demo.kpp', ?, 1, ?, 1, 0, NULL)",
+                           (i, f"Pen {i}", digest, i))
+            db.commit()
+
+        original = {p: p.read_bytes() for p in [db_path] + [self.root/p for p in packs[:-1]]}
+        browse = assets["page"](self.root, {"page": 0}, manage["plain"])
+        self.assertEqual(browse["total"], 5)
+        self.assertEqual([r["params"] for r in browse["rows"]],
+                         [{"引擎": "ink", "size": str(n)} for n in (37, 42, 5)] + [{}, {}])
+        self.assertEqual([r["pin"] for r in browse["rows"]], digests)
+        for path, data in original.items():
+            self.assertEqual(path.read_bytes(), data)
+        self.assertFalse((self.root/packs[-1]).exists())
+
+        # Give traversal/absolute/symlink cases real matching bytes, so skipping
+        # the path guard would make the test fail rather than return a missing file.
+        other = self.root.parent/"outside"/"demo.bundle"
+        other.parent.mkdir()
+        for path in (self.root/"demo.bundle", self.root/".bundle", other):
+            path.write_bytes((self.root/first).read_bytes())
+        digest = digests[0]
+        for pack in (".bundle", b"demo.bundle", "../outside/demo.bundle", "Art Packs/../demo.bundle",
+                     str(self.root/"demo.bundle"),
+                     "Art Packs//お気に入り/demo.bundle", "./demo.bundle", "Art Packs/.. /demo.bundle", "Art Packs/./お気に入り/demo.bundle",
+                     "Art Packs\\お気に入り\\demo.bundle"):
+            with self.subTest(pack=pack):
+                self.assertEqual(assets["preset_info"](self.root, pack, "demo.kpp", digest, manage["plain"]), {})
+        self.assertEqual(assets["preset_info"](self.root, first, "demo.kpp", "wrong", manage["plain"]), {})
+        if sys.platform != "win32":
+            (self.root/"linked").symlink_to(other.parent, target_is_directory=True)
+            (self.root/"linked.bundle").symlink_to(other)
+            for pack in ("linked/demo.bundle", "linked.bundle"):
+                with self.subTest(pack=pack):
+                    self.assertEqual(assets["preset_info"](self.root, pack, "demo.kpp", digest,
+                                                          manage["plain"]), {})
+
     def test_trial_bridge(self):
         from unittest.mock import MagicMock
         fake = MagicMock()

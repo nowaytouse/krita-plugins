@@ -2,6 +2,19 @@
 # Run in a disposable build directory with the patched Krita checkout in ./krita.
 set -eo pipefail
 root=$PWD
+mime="${MIME_XML:-$(brew --prefix)/share/mime/packages/freedesktop.org.xml}"
+test -s "$mime"
+python3 - "$mime" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+root = ET.parse(sys.argv[1]).getroot()
+ns = "{http://www.freedesktop.org/standards/shared-mime-info}"
+types = root.findall(ns + "mime-type")
+if root.tag != ns + "mime-info" or not any(t.get("type") == "image/png" for t in types):
+    raise SystemExit("Missing PNG support in shared MIME database")
+print(f"Verified shared MIME database with {len(types)} types including image/png")
+PY
 fetch() {
     git init -q "$1"
     git -C "$1" fetch --depth 1 "https://invent.kde.org/packaging/$2.git" "$3"
@@ -28,14 +41,13 @@ mkdir -p _install/lib/kritaplugins
 cp build/bin/*.so _install/lib/kritaplugins/
 test -d _install/share/kritaplugins || ln -s ../lib/kritaplugins _install/share/kritaplugins
 export KIS_TEST_PREFIX_PATH="$root/_install"
-mime="$(brew --prefix)/share/mime/packages/freedesktop.org.xml"
 home=$(mktemp -d "$root/test-home.XXXXXXXX")
 trap 'rm -rf -- "$home"' EXIT
 # Qt's test mode searches .qttest. Without shared MIME data the PNG import
 # test opens a modal unsupported-format dialog on the offscreen platform.
 for base in "$home" "$home/.qttest"; do
     mkdir -p "$base/Library/Application Support/mime/packages"
-    cp "$mime" "$base/Library/Application Support/mime/packages/"
+    cp "$mime" "$base/Library/Application Support/mime/packages/freedesktop.org.xml"
 done
 export HOME="$home" CFFIXED_USER_HOME="$home" QT_QPA_PLATFORM=offscreen
 ditto build/bin/krita.app _install/bin/krita.app
