@@ -76,6 +76,7 @@ jobs:
           python3 tests/bundles.py
           python3 -I -B tests/update.py
           python3 -I -B tests/shelf.py
+          python3 -I -B tests/stage_shelf.py
           python3 -I -B tests/rolling.py
       - name: Package both channels and fetch the pinned Krita 6 importer
         if: github.event_name != 'schedule' || steps.prepare.outputs.tag
