@@ -14,7 +14,10 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 win = sys.platform == "win32"
-update = runpy.run_path("crates/processor/src/update.py")["update"]
+source = Path("crates/processor/src/update.py")
+# Exercise the staged Windows processor even on runners which reset ProgramFiles
+# at process creation and cannot represent a positive host in a child process.
+update = runpy.run_path(str(Path("target/Krita Shelf/Resources")/source if win else source))["update"]
 scope = update.__globals__
 host = scope["host"]["observe"].__globals__
 release = runpy.run_path("tests/synthetic_release.py")["release"]
@@ -146,6 +149,26 @@ def exercise(base, image):
     with patch.dict(scope, fingerprint=broken), TestCase().assertRaisesRegex(RuntimeError, "injected"):
         change("install")
     assert not list(folder.iterdir()) and rc.read_bytes() == stale and not (ticket.parent/"installed.json").exists()
+
+    def replace_host(endpoint, accept="", output=None):
+        if endpoint.endswith("/latest"):
+            # Simulate a second launcher replacing the host while fetching an update.
+            target_binary = binary if image else exe
+            target_binary.touch()
+        return api(endpoint, accept, output)
+    with patch.dict(scope, api=replace_host), TestCase().assertRaisesRegex(ValueError, "Host or resource directory changed"):
+        change("install")
+    assert not list(folder.iterdir()) and rc.read_bytes() == stale
+
+    def edit(endpoint, accept="", output=None):
+        if endpoint.endswith("/latest"):
+            rc.write_bytes(b"ResourceDirectory=other")
+        return api(endpoint, accept, output)
+    with patch.dict(scope, api=edit), TestCase().assertRaisesRegex((ValueError,RuntimeError), "Custom resource"):
+        change("install")
+    assert not list(folder.iterdir()) and rc.read_bytes() == b"ResourceDirectory=other"
+    rc.write_bytes(stale)
+    print("PASS post-exit image and profile changes blocked")
     change("install")
     enabled = lambda: scope["manage"]["flags"](rc.read_bytes())[0].get("ink", False)
     assert not enabled()
@@ -161,6 +184,11 @@ def exercise(base, image):
     assert not module.exists()
     change("restore")
     assert module.is_file() and not enabled()
+    module.write_bytes(b"modified")
+    with reject((ValueError, RuntimeError)):
+        change("enable")
+    assert not enabled()
+    module.write_bytes(b"version = 2")
     if win or image:
         if win:
             cli = target/"Krita Shelf/krita-plugins.exe"
@@ -177,17 +205,25 @@ def exercise(base, image):
         record.write_text(json.dumps({"plugins": {"timer_watch": {"files": original(folder/"timer_watch")}}}))
         with live(exe) as (pid, close):
             approve(pid)
-            with subprocess.Popen([cli, "enable", "timer_watch"], stdout=subprocess.PIPE) as proc:
+            env = dict(os.environ)
+            if win:
+                env["PROGRAMW6432"] = env["PROGRAMFILES(X86)"] = str(base)
+                probe = "import os,sys; sys.exit(os.environ['ProgramFiles'] != os.environ['HOME'])"
+                status = subprocess.run([sys.executable, "-I", "-c", probe], env=env).returncode
+                if status == 1:
+                    denied = subprocess.run([cli, "enable", "timer_watch"], env=env, capture_output=True)
+                    assert denied.returncode and b"Expected the standard Windows installation" in denied.stderr
+                    assert b"enable_timer_watch=true" not in rc.read_bytes()
+                    print("PASS Windows packaged refusal after OS reset of synthetic ProgramFiles")
+                    print("PASS staged processor synthetic lifecycle, no positive CLI claim")
+                    return
+                assert status == 0
+            with subprocess.Popen([cli, "enable", "timer_watch"], env=env, stdout=subprocess.PIPE) as proc:
                 assert b"Close Krita normally" in proc.stdout.readline()
                 close()
                 assert proc.wait(timeout=30) == 0
         assert b"enable_timer_watch=true" in rc.read_bytes() and not ticket.exists()
         print("PASS packaged enable and manual exit")
-    else:
-        module.write_bytes(b"modified")
-        with reject((ValueError, RuntimeError)):
-            change("enable")
-        assert not enabled()
     print("PASS synthetic host lifecycle:", "AppImage" if image else sys.platform)
 
 

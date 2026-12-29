@@ -116,19 +116,33 @@ impl Shelf {
             };
             for &op in ops {
                 let name = self.selected.clone();
-                controls=controls.child(div().id(op).px_3().py_2().rounded_md().cursor_pointer()
-                    .bg(rgb(0x6246c5)).text_color(rgb(0xffffff)).child(op)
-                    .on_click(cx.listener(move|this,_,window,cx|{
-                        let text=format!("{op} {name}? New installs start disabled. Enabling a plugin runs code on the next start. Save your work and close Krita after confirming.");
-                        let answer=window.prompt(PromptLevel::Info,"One plugin change",Some(&text),
-                            &[PromptButton::ok("Continue"),PromptButton::cancel("Cancel")],cx);
-                        let plugin=name.clone();
-                        cx.spawn(async move|this,cx|{
-                            if let Ok(0)=answer.await {
-                                let _=this.update(cx,|this,cx|this.change(op,plugin,cx));
-                            }
-                        }).detach();
-                    })));
+                let button = div()
+                    .id(op)
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .bg(rgb(0x6246c5))
+                    .text_color(rgb(0xffffff))
+                    .child(op);
+                controls = controls.child(button.on_click(cx.listener(move |_, _, window, cx| {
+                    let text = format!(
+                        "{op} {name}? New installs start disabled. Enabling a plugin runs code on the next start. Save your work and close Krita after confirming."
+                    );
+                    let answer = window.prompt(
+                        PromptLevel::Info,
+                        "One plugin change",
+                        Some(&text),
+                        &[PromptButton::ok("Continue"), PromptButton::cancel("Cancel")],
+                        cx,
+                    );
+                    let plugin = name.clone();
+                    cx.spawn(async move |this, cx| {
+                        if let Ok(0) = answer.await {
+                            let _ = this.update(cx, |this, cx| this.change(op, plugin, cx));
+                        }
+                    }).detach();
+                })));
             }
         }
         let hint = if report.ready {
