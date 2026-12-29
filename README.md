@@ -26,7 +26,7 @@ On a blank canvas, open **Settings → Dockers → Brush Variants**. Pick a flat
 To build from source, run `cargo plugins package` with Python 3.11+ and an authenticated GitHub CLI. Choose the corresponding `-fork.zip` in `target/dist`.
 
 * `shortcut_composer` adds pie menus and press/hold actions. Bind an unused key to **Temporary eraser** in keyboard shortcuts.
-* `brush_variants` adds a **Brush Variants** docker. Restore returns to the settings before the first variation on the same canvas and preset. Disable Krita's bundled Mutator to avoid duplicate panels.
+* `brush_variants` — In builds from main, vary A, vary B, then switch back to each and click **Restore original**. Each preset keeps its first settings until restored. At 16 presets, restore one to free a slot. Changing canvas clears all snapshots. In v0.2.0 restore A before varying B. Disable the bundled Mutator to avoid duplicate panels.
 * `comics_preview_docker` previews local KRA pages from a comicConfig.json project in reading order.
 * `ai_diffusion` starts disconnected. Automatic updates and Civitai queries default to off. Choose a backend explicitly before generating. Review its data policy before sending artwork.
 

@@ -30,7 +30,7 @@ Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部
 如需从源码构建，运行 `cargo plugins package` 后，在 `target/dist` 选择以下模块的 `-fork.zip`。完整构建需要 Python 3.11 以上和已登录的 GitHub CLI。
 
 * `shortcut_composer` 在键盘快捷键中搜索 `Temporary eraser`，绑定空闲按键。长按擦除，松开恢复。环形菜单在「工具 → 脚本」中的 Shortcut Composer 配置。
-* `brush_variants` 在「设置 → 停靠面板」打开「笔刷变体」。连续生成后可恢复第一次变化前的参数。换画布后清空记录，换预设后不跨预设恢复。关闭内置 Mutator 可避免重复面板。
+* `brush_variants` 主线构建可先后为 A、B 生成变体，再分别切回各自预设点「恢复原参数」。每支保留首次变化前的参数，满 16 支时先恢复一支再新增。切换画布会清空记录。使用 v0.2.0 时请先恢复 A 再为 B 生成变体。关闭内置 Mutator 可避免重复面板。
 * `comics_preview_docker` 打开漫画项目的 `comicConfig.json`，按项目阅读方向预览双页。仅加载项目内的 KRA 页面。
 * `ai_diffusion` 提供 AI Image Diffusion 面板。维护版启动时不自动连接，默认关闭自动升级和 Civitai 查询。生成前需要自行选择服务。连接远端前先确认服务的数据处理方式。
 
