@@ -69,6 +69,76 @@ class Stage(unittest.TestCase):
                     for name in self.trial:
                         self.assertEqual(package.read(name), ("trial/" + name).encode())
 
+    def test_trial_survives_epoch_mtime_and_is_reproducible(self):
+        self.outputs(HOST)
+        trial = Path("target/Shelf-Trial.zip")
+        stage(False)
+        original = trial.read_bytes()
+        for name in self.trial:
+            os.utime(Path("trial") / name, (0, 0))
+        stage(False)
+        self.assertEqual(trial.read_bytes(), original)
+        with ZipFile(trial) as package:
+            self.assertIsNone(package.testzip())
+            self.assertTrue(package.getinfo("shelf_trial/").is_dir())
+            for entry in package.infolist():
+                self.assertEqual(entry.date_time, (1980, 1, 1, 0, 0, 0))
+                self.assertEqual(entry.create_system, 3)
+                self.assertEqual(entry.external_attr >> 16, 0o40755 if entry.is_dir() else 0o100644)
+            for name in self.trial:
+                self.assertEqual(package.read(name), (Path("trial") / name).read_bytes())
+
+    def test_late_replace_failure_restores_the_previous_set_and_allows_retry(self):
+        self.outputs("", ".exe")
+        stage(True)
+        app = Path("target/Krita Shelf")
+        (app / "unmanaged").write_bytes(b"untouched")
+
+        def snapshot():
+            return {p: p.read_bytes() for p in app.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        Path(self.messages[0]["executable"]).write_bytes(b"replacement")
+        Path("patches/new.patch").write_bytes(b"new")
+        Path("plugins.json").write_bytes(b"changed")
+        replace = Path.replace
+
+        def held_trial(source, dest):
+            if dest == app / "Shelf-Trial.zip":
+                raise PermissionError("locked archive")
+            return replace(source, dest)
+
+        with patch.object(Path, "replace", held_trial), self.assertRaisesRegex(PermissionError, "locked archive"):
+            stage(True)
+        self.assertEqual(snapshot(), before)
+        self.assertFalse(list(Path("target").glob(".shelf-*")))
+        stage(True)
+        self.assertEqual((app / "krita-plugins.exe").read_bytes(), b"replacement")
+        self.assertEqual((app / "Resources/patches/new.patch").read_bytes(), b"new")
+
+    def test_rollback_keeps_backups_if_a_different_writer_replaced_the_file(self):
+        self.outputs("", ".exe")
+        stage(True)
+        app = Path("target/Krita Shelf")
+        first = app / "krita-plugins.exe"
+        Path(self.messages[0]["executable"]).write_bytes(b"update")
+        replace = Path.replace
+
+        def concurrent_writer(source, dest):
+            if dest == app / "krita-shelf.exe":
+                other = Path("other")
+                other.write_bytes(b"concurrent")
+                replace(other, first)
+                raise PermissionError("locked executable")
+            return replace(source, dest)
+
+        with patch.object(Path, "replace", concurrent_writer), self.assertRaises(PermissionError) as result:
+            stage(True)
+        self.assertEqual(first.read_bytes(), b"concurrent")
+        backup, = Path("target").glob(".shelf-rollback-*")
+        self.assertEqual((backup / first.relative_to("target")).read_bytes(), b"krita-plugins")
+        self.assertIn(str(backup), result.exception.__notes__[0])
+
     def test_reject_cross_or_uncertain_outputs_before_packaging(self):
         for defect in ("cross", "missing", "duplicate", "foreign", "mismatch", "empty", "failed", "interrupted"):
             with self.subTest(defect=defect):

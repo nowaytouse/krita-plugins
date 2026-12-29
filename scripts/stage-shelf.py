@@ -68,6 +68,44 @@ def check_path(path, *, directory=False):
             raise SystemExit(f"Unsafe Shelf path: {component}")
 
 
+def publish(prepared):
+    # Keep a private copy of each old file until the entire set is in place.
+    # A running Shelf executable can prevent a later replacement on Windows.
+    backup = Path(tempfile.mkdtemp(dir="target", prefix=".shelf-rollback-"))
+    changed = []
+    failed = []
+    try:
+        for staged, dest in prepared:
+            check_path(dest)
+            previous = backup / dest.relative_to("target") if dest.exists() else None
+            if previous is not None:
+                previous.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dest, previous)
+            identity = staged.stat()
+            staged.replace(dest)
+            changed.append((dest, previous, identity))
+    except BaseException as error:
+        for dest, previous, identity in reversed(changed):
+            try:
+                check_path(dest)
+                current = dest.stat()
+                if (not os.path.samestat(current, identity) or current.st_size != identity.st_size
+                        or current.st_mtime_ns != identity.st_mtime_ns):
+                    raise OSError(f"Shelf output changed during rollback: {dest}")
+                if previous is not None:
+                    previous.replace(dest)
+                else:
+                    dest.unlink()
+            except (OSError, SystemExit) as failure:
+                failed.append(f"{dest}: {failure}")
+        if failed:
+            error.add_note(f"Rollback incomplete. Previous files kept in {backup}: {failed}")
+        raise
+    finally:
+        if not failed:
+            shutil.rmtree(backup)
+
+
 def stage(windows):
     check_path(Path("target/debug"), directory=True)
     check_path(Path("patches"), directory=True)
@@ -111,8 +149,7 @@ def stage(windows):
         prepared.append((archive, trial))
         for _, dest in prepared:
             dest.parent.mkdir(parents=True, exist_ok=True)
-        for staged, dest in prepared:
-            staged.replace(dest)
+        publish(prepared)
 
 
 if __name__ == "__main__":

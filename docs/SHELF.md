@@ -11,7 +11,7 @@ Use Rust nightly, Python 3.11 or newer and an authenticated GitHub CLI for onlin
 | macOS | `sh scripts/build-shelf.sh` | `target/Krita Shelf.app` |
 | Windows, PowerShell 7 | `./scripts/build-shelf.ps1` | `target/Krita Shelf/krita-shelf.exe` |
 
-Keep the Windows executables and Resources together. The macOS build has a local ad hoc signature. Rebuild after changing the packaged catalog or processor. The app reads the default Krita resource directory and refuses a conflicting custom resource path. On Windows, the standard distribution source for built-in bundles is under `%ProgramFiles%\Krita (x64)\share\krita\bundles`. Missing distribution sources stay local.
+Keep the Windows executables and Resources together. Close both Shelf programs before rebuilding. If a file replacement fails, staging tries to restore the previous set. If another process changes or locks a published file during recovery, check the reported `target/.shelf-rollback-*` directory for retained copies before retrying. The macOS build has a local ad hoc signature. Rebuild after changing the packaged catalog or processor. The app reads the default Krita resource directory and refuses a conflicting custom resource path. On Windows, the standard distribution source for built-in bundles is under `%ProgramFiles%\Krita (x64)\share\krita\bundles`. Missing distribution sources stay local.
 
 ## 日常使用
 
