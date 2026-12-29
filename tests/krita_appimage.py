@@ -196,6 +196,8 @@ if __name__ == "__main__":
         base = Path(tmp)
         with tarfile.open("target/Krita-Shelf-Linux.tar.gz") as archive:
             archive.extractall(base, filter="data")
+        import shutil
+        shutil.copy2("target/debug/krita-shelf",base/"Krita Shelf/krita-shelf")
         update = runpy.run_path(str(base/"Krita Shelf/Resources/crates/processor/src/update.py"))["update"]
         env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
                                           "XDG_RUNTIME_DIR", "LANG") if k in os.environ}

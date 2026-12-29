@@ -30,6 +30,7 @@ jobs:
           export APT_CONFIG=$base/config
           apt-get update -qq
           apt-get download xdotool libxdo3 libxkbcommon-x11-0 libxcb-xkb1 libxtst6 libvulkan1 mesa-vulkan-drivers libegl1 libopengl0 libfuse2t64 libx11-xcb1 libglx0
+          apt-get download libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb1-dev libdbus-1-dev libfontconfig-dev
           for f in *.deb; do dpkg-deb -x "$f" runtime; done
           export PATH=$base/runtime/usr/bin:$PATH
           export LD_LIBRARY_PATH=$base/runtime/usr/lib/x86_64-linux-gnu
@@ -42,6 +43,13 @@ jobs:
           command -v xdotool
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           popd
+          export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+          export LIBRARY_PATH=$LD_LIBRARY_PATH
+          export CPATH=$base/runtime/usr/include
+          export PKG_CONFIG_PATH=$LD_LIBRARY_PATH/pkgconfig
+          sed -i "s|^prefix=/usr|prefix=$base/runtime/usr|" "$PKG_CONFIG_PATH"/*.pc
+          cargo clippy --locked --features store --bin krita-shelf -- -D warnings
+          cargo build --locked --features store --bin krita-shelf
           unset WAYLAND_DISPLAY
           dbus-run-session -- xvfb-run -a python3 -I -B tests/krita_appimage.py
       - if: always()
