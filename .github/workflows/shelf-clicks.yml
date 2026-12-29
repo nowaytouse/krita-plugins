@@ -30,7 +30,7 @@ jobs:
           export APT_CONFIG=$base/config
           apt-get update -qq
           apt-get download xdotool libxdo3 libxkbcommon-x11-0 libxcb-xkb1 libxtst6 libvulkan1 mesa-vulkan-drivers libegl1 libopengl0 libfuse2t64 libx11-xcb1 libglx0
-          apt-get download libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb1-dev libdbus-1-dev libfontconfig-dev
+          apt-get download libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb1-dev libdbus-1-dev libfontconfig-dev libfontconfig1 libfreetype-dev libfreetype6 libbrotli-dev libbrotli1 libpng-dev libpng16-16t64 libexpat1-dev libexpat1 libdbus-1-3 libxcb1 libxkbcommon0 libbz2-dev libwayland-client0 libwayland-cursor0 libwayland-egl1 libwayland-server0 libxcb-render0 libxcb-shape0 libxcb-xfixes0 libxau-dev libxdmcp-dev x11proto-dev
           for f in *.deb; do dpkg-deb -x "$f" runtime; done
           export PATH=$base/runtime/usr/bin:$PATH
           export LD_LIBRARY_PATH=$base/runtime/usr/lib/x86_64-linux-gnu
