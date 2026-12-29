@@ -40,6 +40,10 @@ with tempfile.TemporaryDirectory() as td:
         assert result.returncode and b"read-only" in result.stderr
     print("PASS extracted Linux CLI, XDG discovery and write refusals", flush=True)
     if "--x11" in sys.argv:
+        bad = subprocess.run([gui], cwd=home, env=dict(env, DISPLAY=":59998", WAYLAND_DISPLAY=""),
+                             capture_output=True, timeout=10)
+        assert bad.returncode == 1 and b"Cannot connect to X11" in bad.stderr and b"panicked" not in bad.stderr
+        print("PASS stale DISPLAY returns an actionable error", flush=True)
         proc = subprocess.Popen([gui], cwd=home, env=env)
         try:
             window = wait_title("Krita Shelf.*1 descriptors")

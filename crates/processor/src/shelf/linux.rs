@@ -280,6 +280,12 @@ pub fn launch() -> Result<()> {
             .any(|key| env::var_os(key).is_some_and(|v| !v.is_empty())),
         "No graphical session. Run krita-plugins diagnose for a read-only report."
     );
+    // GPUI panics on initial connection failure. Match its Wayland-first selection.
+    if env::var_os("WAYLAND_DISPLAY").is_none_or(|name| name.is_empty()) {
+        x11rb::xcb_ffi::XCBConnection::connect(None).context(
+            "Cannot connect to X11. Check DISPLAY and Xauthority or run krita-plugins diagnose.",
+        )?;
+    }
     let exe = env::current_exe().context("Cannot locate Shelf")?;
     ensure!(
         exe.with_file_name("krita-plugins").is_file(),
