@@ -2,14 +2,20 @@
 
 Independent desktop client for macOS and Windows. The Rust + GPUI client calls the same local processor as the CLI. The Windows Topgrade step is a separate native implementation that shares receipt data. Run one maintenance tool at a time.
 
+Maintained plugins require Krita 6 with PyQt6. Check the version in Krita and confirm that Python Plugin Manager is available. Verify the active resource folder in Krita before making changes, especially when multiple builds share settings. System Python runs Shelf helpers and cannot confirm Krita plugin support.
+
+On Linux, run `cargo plugins diagnose` in the checkout for a read-only report on native XDG and Flatpak candidates. It does not select a host, infer AppImage portable paths, load plugins or enable writes. No Linux desktop build is offered yet.
+
 ## Build and launch
 
-Use Rust nightly, Python 3.11 or newer and an authenticated GitHub CLI for online checks. Install Xcode on macOS or the MSVC build tools and Windows SDK on Windows. Build in the checkout root.
+Use Rust nightly and Python 3.11 or newer. Shelf uses public GitHub downloads without a login. Direct CLI updates and plugin packaging still use authenticated GitHub CLI. Install Xcode on macOS or the MSVC build tools and Windows SDK on Windows. Build in the checkout root.
 
 | Platform | Build | Launch |
 | --- | --- | --- |
 | macOS | `sh scripts/build-shelf.sh` | `target/Krita Shelf.app` |
 | Windows, PowerShell 7 | `./scripts/build-shelf.ps1` | `target/Krita Shelf/krita-shelf.exe` |
+
+On Windows the build also produces `target/Krita-Shelf-Windows.zip` and prints its SHA-256. Extract the entire folder before launching `krita-shelf.exe`. The archive contains the two executables, their resources and the optional trial plugin. It does not include Python or GitHub CLI. This is a local build, not a v0.2.0 release asset.
 
 Keep the Windows executables and Resources together. Close both Shelf programs before rebuilding. If a file replacement fails, staging tries to restore the previous set. If another process changes or locks a published file during recovery, check the reported `target/.shelf-rollback-*` directory for retained copies before retrying. The macOS build has a local ad hoc signature. Rebuild after changing the packaged catalog or processor. The app reads the default Krita resource directory and refuses a conflicting custom resource path. On Windows, the standard distribution source for built-in bundles is under `%ProgramFiles%\Krita (x64)\share\krita\bundles`. Missing distribution sources stay local.
 

@@ -391,8 +391,9 @@ fn main() -> Result<()> {
     }
     if maintenance {
         ensure!(
-            cfg!(any(target_os = "macos", windows)),
-            "Krita maintenance requires macOS or Windows"
+            cfg!(any(target_os = "macos", windows))
+                || (cfg!(target_os = "linux") && mode == "diagnose"),
+            "Krita maintenance requires macOS or Windows. On Linux use cargo plugins diagnose (read-only)"
         );
         let mut cmd = Command::new(if cfg!(windows) {
             "python.exe"
@@ -425,9 +426,9 @@ fn main() -> Result<()> {
             }
             cmd.args(EXTRAS).args(catalog.keys());
         }
-        let status = cmd
-            .status()
-            .context("running the Krita 6 updater with Python 3.11+")?;
+        let status = cmd.status().context(
+            "Shelf requires Python 3.11+ on PATH (python.exe on Windows, python3 elsewhere)",
+        )?;
         ensure!(status.success(), "Krita resources update incomplete");
         return Ok(());
     }

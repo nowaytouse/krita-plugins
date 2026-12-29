@@ -40,6 +40,8 @@ In Krita open **Tools → Scripts → Import Python Plugin**, select the ZIP, re
 
 ## Update installed resources on Windows
 
+Topgrade freezes Krita updates by default, even for explicit steps. Preview first. To opt in, set `krita_updates = true` under `[misc]`. Shelf and Topgrade use separate locks. Run only one at a time.
+
 Use the [native Windows step in Topgrade](https://github.com/nowaytouse/topgrade/blob/main/components/topgrade/profiles/windows/README.md#krita-plugins-and-brushes). Preview with `topgrade --only windows_krita_resources --windows-profile-check-only`. Close Krita and run `topgrade --only windows_krita_resources -y` to register or update installed forks and brushes. Add `"windows_krita_resources"` to the existing `profile_steps` array under `[windows]` to include it in `topgrade -y`. The separate `windows_krita_next` step updates the application.
 
 The step uses the default library at `%APPDATA%\krita` and preserves local edits. First verification downloads the corresponding release packages. No checkout, Python installation or GitHub CLI login is required.

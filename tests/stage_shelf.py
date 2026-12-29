@@ -52,6 +52,34 @@ class Stage(unittest.TestCase):
             })
         self.messages.append({"reason": "build-finished", "success": True})
 
+    def test_windows_archive_contains_only_this_build(self):
+        self.outputs("", ".exe")
+        stage(True)
+        output = Path("target/Krita-Shelf-Windows.zip")
+        original = output.read_bytes()
+        root = Path("target/Krita Shelf")
+        (root/"unrelated.txt").write_text("exclude")
+        for name in self.files:
+            os.utime(name, (1700000000, 1700000000))
+        stage(True)
+        self.assertEqual(original, output.read_bytes())
+        expected = {"krita-plugins.exe", "krita-shelf.exe", "Shelf-Trial.zip"}
+        expected.update("Resources/"+name for name in self.files)
+        with ZipFile(output) as package:
+            self.assertEqual(sorted(package.namelist()), sorted("Krita Shelf/"+n for n in expected))
+            for n in expected:
+                self.assertEqual(package.read("Krita Shelf/"+n), (root/n).read_bytes())
+        replace = Path.replace
+        def locked(src, dest):
+            if dest == output:
+                raise PermissionError("held ZIP")
+            return replace(src, dest)
+        Path(self.messages[0]["executable"]).write_bytes(b"new cli")
+        with patch.object(Path, "replace", locked), self.assertRaisesRegex(PermissionError, "held ZIP"):
+            stage(True)
+        self.assertEqual(original, output.read_bytes())
+        self.assertEqual((root/"krita-plugins.exe").read_text(), "krita-plugins")
+
     def test_stage_current_native_build(self):
         for windows, suffix, triple in ((False, "", HOST), (True, ".exe", "")):
             with self.subTest(windows=windows):

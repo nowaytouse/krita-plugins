@@ -17,7 +17,15 @@ def check(ok, message):
         raise ValueError(message)
 
 
+def xdg_directory(variable, fallback):
+    path = Path(os.environ.get(variable, ""))
+    return path if path.is_absolute() else Path.home()/fallback
+
+
 def paths():
+    if sys.platform == "linux":
+        return (xdg_directory("XDG_DATA_HOME", ".local/share")/"krita",
+                xdg_directory("XDG_CONFIG_HOME", ".config")/"kritarc")
     if WIN:
         return Path(os.environ["APPDATA"])/"krita", Path(os.environ["LOCALAPPDATA"])/"kritarc"
     return (Path.home()/"Library/Application Support/krita",
@@ -258,6 +266,33 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
     if mode == "resume":
         saved.unlink()
     print("APPLIED", mode, len(changes) if mode != "export" else len(values))
+
+
+def linux_diagnostics():
+    """Report candidate profiles only. Never select a host or inspect artwork."""
+    root, rc = paths()
+    sandbox = Path.home()/".var/app/org.kde.krita"
+    candidates = [("xdg", root, rc),
+                  ("flatpak", sandbox/"data/krita", sandbox/"config/kritarc")]
+    reports = []
+    for kind, folder, config in candidates:
+        report = dict(profile=kind, resources="unknown", configuration="unknown")
+        try:
+            if not all(plain(path) for path in (folder, config, *folder.parents, *config.parents)):
+                report["reason"] = "linked path"
+            else:
+                report["resources"] = "present" if folder.is_dir() else "not found"
+                report["configuration"] = "present" if config.is_file() else "not found"
+                settings(folder, config)
+                if folder.is_dir():
+                    report["plugin_descriptors"] = len(plugin_index(folder/"pykrita"))
+        except (OSError, ValueError, RuntimeError):
+            report["reason"] = "custom, ambiguous or inaccessible profile"
+        reports.append(report)
+    return dict(platform="linux", writable=False, krita_version="unknown",
+                embedded_python="unknown", requires="Krita 6 with PyQt6",
+                reason="Read-only candidates. Host, plugin loading and resource location unverified.",
+                candidates=reports)
 
 
 def diagnostics(root):

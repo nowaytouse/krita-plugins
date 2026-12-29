@@ -36,6 +36,8 @@ Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部
 
 ## Windows 本机更新
 
+Topgrade 默认冻结 Krita 更新，显式选择步骤也不会解冻。先预览，需要更新时再在 `[misc]` 下设置 `krita_updates = true`。Shelf 与 Topgrade 的锁不同，请勿同时运行。
+
 使用 [Topgrade 的 Windows 原生步骤](https://github.com/nowaytouse/topgrade/blob/main/components/topgrade/profiles/windows/README.md#krita-plugins-and-brushes)。先运行 `topgrade --only windows_krita_resources --windows-profile-check-only` 检查，退出 Krita 后运行 `topgrade --only windows_krita_resources -y` 登记或更新已安装的维护版插件和笔刷。把 `"windows_krita_resources"` 加入现有 `[windows]` 下的 `profile_steps`，以后运行 `topgrade -y` 即可。Krita Next 应用本身由 `windows_krita_next` 单独维护。
 
 该步骤使用默认资源目录 `%APPDATA%\krita`，保留本地修改。首次核对会下载对应的发布包。运行时无需克隆本仓库、安装 Python 或登录 GitHub CLI。

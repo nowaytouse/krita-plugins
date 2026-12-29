@@ -21,7 +21,8 @@ class Shelf(unittest.TestCase):
         self.enterContext(patch.dict(scope, running=lambda: False))
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = dict(os.environ, HOME=str(self.home), APPDATA=str(self.home),
-                        LOCALAPPDATA=str(self.home), KRITA_SHELF_VIEW="1")
+                        LOCALAPPDATA=str(self.home), XDG_DATA_HOME=str(self.home/"data"),
+                        XDG_CONFIG_HOME=str(self.home/"config"), KRITA_SHELF_VIEW="1")
         with patch.dict(os.environ, self.env):
             self.root, self.rc = manage["paths"]()
         self.folder = self.root/"pykrita"
@@ -123,6 +124,56 @@ class Shelf(unittest.TestCase):
             run.return_value.stdout = b""
             with self.assertRaises(ValueError):
                 running()
+
+    def test_public_shelf_downloads(self):
+        from io import BytesIO
+        from unittest.mock import MagicMock
+        opener = MagicMock()
+        response = opener.open.return_value.__enter__.return_value
+        response.status = 200
+        response.read.side_effect = [b"{}", b"asset", b""]
+        with patch.dict(scope, build_opener=lambda handler: opener), patch.dict(os.environ, KRITA_SHELF_VIEW="1"):
+            self.assertEqual(scope["api"]("repos/example/project/releases/latest"), b"{}")
+            output = BytesIO()
+            scope["api"]("repos/example/project/releases/assets/1", "application/octet-stream", output)
+            self.assertEqual(output.getvalue(), b"asset")
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.get_header("Accept"), "application/octet-stream")
+            self.assertIsNone(request.get_header("Authorization"))
+            response.status = 206
+            with self.assertRaises(ValueError):
+                scope["api"]("repos/example/project/releases/latest")
+            for dest in ("https://example.org/asset", "http://api.github.com/asset"):
+                with self.assertRaises(ValueError):
+                    scope["ReleaseRedirect"]().redirect_request(request, None, 302, "", {}, dest)
+
+    @unittest.skipUnless(sys.platform == "linux", "native Linux diagnostic")
+    def test_linux_candidates(self):
+        def invoke(*args):
+            return subprocess.run([sys.executable, "-I", "-B", "crates/processor/src/update.py", *args],
+                                  env=self.env, capture_output=True)
+        flatpak = self.home/".var/app/org.kde.krita"
+        (flatpak/"data/krita").mkdir(parents=True)
+        (flatpak/"config").mkdir()
+        (flatpak/"config/kritarc").write_text("ResourceDirectory=elsewhere")
+        before = {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        result = invoke("--diagnose")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["writable"])
+        self.assertEqual(report["embedded_python"], "unknown")
+        native, sandbox = report["candidates"]
+        self.assertEqual(native["plugin_descriptors"], 1)
+        self.assertIn("reason", sandbox)
+        self.assertNotIn(str(self.home), result.stdout.decode())
+        self.assertNotIn(name, result.stdout.decode())
+        for mode in ("--install", "--enable", "--repair", "--online"):
+            self.assertNotEqual(invoke(mode, name).returncode, 0)
+        self.env.update(XDG_CONFIG_HOME="relative", XDG_DATA_HOME="")
+        missing = json.loads(invoke("--diagnose").stdout)["candidates"][0]
+        self.assertEqual(missing["resources"], "not found")
+        self.assertFalse((self.home/".local").exists())
+        self.assertEqual(before, {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()})
 
     def test_assets(self):
         import hashlib

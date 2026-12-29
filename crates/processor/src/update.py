@@ -11,7 +11,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote
+from urllib.error import URLError
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 bundles = runpy.run_path(str(Path(__file__).with_name("bundles.py")))
@@ -32,7 +34,31 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+class ReleaseRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        url = urlsplit(newurl)
+        require(url.scheme == "https" and url.hostname in {
+            "api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        }, "Unexpected GitHub download destination")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def api(endpoint, accept="application/vnd.github+json", output=subprocess.PIPE):
+    # Shelf only consumes public sources. Keep authenticated publishing tools separate.
+    if os.environ.get("KRITA_SHELF_VIEW"):
+        request = Request("https://api.github.com/" + endpoint,
+                          headers={"Accept": accept, "User-Agent": "Krita-Shelf"})
+        try:
+            with build_opener(ReleaseRedirect()).open(request, timeout=60) as response:
+                require(response.status == 200, "Incomplete GitHub response")
+                if output == subprocess.PIPE:
+                    return response.read()
+                shutil.copyfileobj(response, output)
+                return None
+        except URLError:
+            raise RuntimeError("Public GitHub download failed. Retry later or use local inventory.") from None
+    if not shutil.which("gh"):
+        raise RuntimeError("Online checks need GitHub CLI on PATH and gh auth login. Local inventory works offline.")
     return subprocess.run(["gh", "api", "--hostname", "github.com", "-H",
                            "Accept: " + accept, endpoint], stdout=output, check=True,
                           env=dict(os.environ, GH_PROMPT_DISABLED="1"), timeout=180).stdout
@@ -650,6 +676,8 @@ def inventory(root, modules, online, rc=None):
 
 
 if __name__ == "__main__":
+    if sys.version_info < (3, 11):
+        sys.exit("Shelf requires Python 3.11+ on PATH, separate from Krita's embedded Python.")
     if len(sys.argv) > 2 and sys.argv[1] == "--check-extras":
         if "brush_variants" in sys.argv[2:]:
             mutator = json.loads(api("repos/KDE/krita/contents/plugins/python/mutator/mutator.py?ref=master"))
@@ -665,6 +693,11 @@ if __name__ == "__main__":
     if len(sys.argv) > 3 and sys.argv[1] == "--package-extras":
         for name in sys.argv[3:]:
             package_extra(Path(sys.argv[2]), name)
+        sys.exit(0)
+    if sys.platform == "linux":
+        if sys.argv[1:2] != ["--diagnose"]:
+            sys.exit("Linux maintenance is read-only. Run cargo plugins diagnose.")
+        print(json.dumps(manage["linux_diagnostics"]()))
         sys.exit(0)
     require((WIN or sys.platform == "darwin") and sys.argv[1:], "Expected macOS or Windows")
     root, rc = manage["paths"]()

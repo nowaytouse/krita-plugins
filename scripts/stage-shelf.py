@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 BINS = ("krita-shelf", "krita-plugins")
 PROCESSOR = Path("crates/processor")
@@ -106,6 +106,21 @@ def publish(prepared):
             shutil.rmtree(backup)
 
 
+def windows_archive(prepared, root, path):
+    """Only package verified staging inputs, never leftover files in the app directory."""
+    with ZipFile(path, "x") as archive:
+        for staged, dest in sorted(prepared, key=lambda pair: pair[1].as_posix()):
+            info = ZipInfo(dest.relative_to(root.parent).as_posix())
+            info.compress_type = ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            with staged.open("rb") as source, archive.open(info, "w") as output:
+                shutil.copyfileobj(source, output)
+    with ZipFile(path) as archive:
+        if archive.testzip() is not None:
+            raise SystemExit("Invalid Windows Shelf archive")
+
+
 def stage(windows):
     check_path(Path("target/debug"), directory=True)
     check_path(Path("patches"), directory=True)
@@ -147,12 +162,20 @@ def stage(windows):
             if not package.namelist() or package.testzip() is not None:
                 raise SystemExit("Invalid Shelf trial package")
         prepared.append((archive, trial))
+        if windows:
+            bundle = Path("target/Krita-Shelf-Windows.zip")
+            check_path(bundle)
+            staged = Path(temp) / bundle.name
+            windows_archive(prepared, root, staged)
+            prepared.append((staged, bundle))
         for _, dest in prepared:
             dest.parent.mkdir(parents=True, exist_ok=True)
         publish(prepared)
 
 
 if __name__ == "__main__":
+    if sys.version_info < (3, 11):
+        sys.exit("Shelf packaging requires Python 3.11+ on PATH.")
     if sys.platform not in ("darwin", "win32"):
         sys.exit("Shelf requires macOS or Windows")
     try:
