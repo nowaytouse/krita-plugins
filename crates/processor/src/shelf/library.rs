@@ -310,7 +310,7 @@ impl Job {
         if matches!(self, Self::Read | Self::Check) {
             let lib: Library = serde_json::from_slice(&out.stdout)?;
             let log = if *self == Self::Read && !lib.write_blocker.is_empty() {
-                "只读浏览。尚未确认 Krita 6、内置 PyQt6 及资源目录是否由单个宿主独占。".into()
+                "只读。请在 Krita 6 的工具 → 脚本中运行 Shelf · Allow / revoke one change，保持 Krita 打开并刷新。".into()
             } else if *self == Self::Read {
                 "已读取本地资源。点击「检查更新」对比维护版和笔刷清单。".into()
             } else {

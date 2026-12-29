@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 bundles = runpy.run_path(str(Path(__file__).with_name("bundles.py")))
+host = runpy.run_path(str(Path(__file__).with_name("host.py")))
 manage = runpy.run_path(str(Path(__file__).with_name("management.py")))
 plain = manage["plain"]
 WIN = manage["WIN"]
@@ -457,19 +458,59 @@ def prepare_brushes(root, receipt, work):
     return [(p, root / name) for name, p in replacements.items()], before
 
 
+def plugin_choices(root):
+    """Only report catalog names, never arbitrary filenames or source content."""
+    known = set(json.loads(Path("plugins.json").read_text())) | {"ai_diffusion", "brush_variants"}
+    choices = {name: "unknown" for name in sorted(known)}
+    try:
+        folder = root/"pykrita"
+        state = root.parent/"krita-plugin-maintenance"
+        record = state/"installed.json"
+        require(root.is_dir() and all(plain(path) for path in (state, record, state/"removed", root, folder)),
+                "Unsupported profile")
+        index = manage["plugin_index"](folder)
+        entries = json.loads(record.read_bytes())["plugins"] if record.is_file() else {}
+        flags = manage["flags"](manage["settings"](root, manage["paths"]()[1]))[0]
+        for name in choices:
+            if name in index:
+                choices[name] = "local"
+                if index[name][:2] == (name+".desktop", "__init__.py") and name in entries:
+                    if fingerprint(folder/name) == entries[name]["files"]:
+                        choices[name] = "enabled" if flags.get(name) else "disabled"
+            elif os.path.lexists(folder/name) or os.path.lexists(folder/(name+".py")):
+                choices[name] = "local"
+            elif (state/"removed"/name).exists():
+                choices[name] = "removed"
+            else:
+                choices[name] = "available"
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError):
+        return dict.fromkeys(choices, "unknown")
+    return choices
+
+
+def authorization(root, rc):
+    if sys.platform == "darwin" and not WIN:
+        return None
+    try:
+        return host["observe"](root, rc, manage)
+    except (KeyError, ValueError, TypeError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        platform = "Windows" if WIN else "Linux"
+        raise ValueError(f"{platform} read-only: confirm one change in Shelf Trial on an exclusive Krita 6 profile") from error
+
+
 def write_blocker():
-    # A resource marker, a matching directory or a system Python installation
-    # cannot bind this profile to a single running Krita 6/PyQt6 host.
-    if WIN:
-        return "Windows read-only: Krita 6, embedded PyQt6 and exclusive profile ownership are unverified"
-    if sys.platform != "darwin":
-        return "Read-only: this platform has no verified maintenance target"
-    return ""
+    try:
+        authorization(*manage["paths"]())
+        return ""
+    except ValueError as error:
+        return str(error)
 
 
 def update(root, modules, *, single=False, install=False, action=None, rc=None):
-    reason = write_blocker()
-    require(not reason, reason)
+    observed = authorization(root, rc)
+    if observed:
+        require(len(modules) == 1 and (action in ("enable", "disable", "uninstall", "restore")
+                or (not action and (single or install))), "Only one plugin change is supported")
     require(root.is_dir() and plain(root) and plain(root/"pykrita"),
             "Expected a local Krita resource directory")
     state = root.parent / "krita-plugin-maintenance"
@@ -486,8 +527,24 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
         work = Path(td)
         backup = state / "pending-update"
         require(not os.path.lexists(backup), "Interrupted update: inspect pending-update before continuing")
+        check_closed = running
+
+        if observed:
+            recheck = host["wait_for_exit"](root, rc, manage, observed)
+
+            def check_closed():
+                recheck()
+                return False
+
+            if not install and action != "restore":
+                record = state/"installed.json"
+                require(plain(record) and record.is_file(), "Missing or invalid receipt")
+                entry = json.loads(record.read_bytes()).get("plugins", {}).get(modules[0])
+                require(entry, "Unmanaged plugin")
+                require(fingerprint(root/"pykrita"/modules[0]) == entry["files"],
+                        "Only unchanged managed plugins can be modified")
         if action:
-            return manage["change"](root, rc, state, work, action, modules, replace, running, fingerprint)
+            return manage["change"](root, rc, state, work, action, modules, replace, check_closed, fingerprint)
         require(not os.path.lexists(state/"repair.json"), "Finish Shelf repair mode first")
         if single or install:
             require(len(modules) == 1, "Expected exactly one plugin")
@@ -507,6 +564,8 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
         old_record = record.read_bytes() if record.exists() else None
 
         def check_target():
+            if observed:
+                recheck()
             require(manage["directory_ids"](root, folder, state) == dirs
                     and plain(record) and (record.read_bytes() if record.exists() else None) == old_record
                     and (not rc or manage["settings"](root, rc) == settings)
@@ -707,15 +766,27 @@ if __name__ == "__main__":
         for name in sys.argv[3:]:
             package_extra(Path(sys.argv[2]), name)
         sys.exit(0)
-    if sys.platform == "linux":
-        if sys.argv[1:2] != ["--diagnose"]:
-            sys.exit("Linux maintenance is read-only. Run cargo plugins diagnose.")
-        print(json.dumps(manage["linux_diagnostics"]()))
+    if sys.platform == "linux" and sys.argv[1:2] == ["--diagnose"]:
+        report = manage["linux_diagnostics"]()
+        try:
+            _, _, proof = authorization(*manage["paths"]())
+            report.update(ready=True, krita_version=proof["version"], embedded_python="PyQt6",
+                          reason="One plugin operation authorized. Waiting for manual exit before writing.")
+        except ValueError:
+            report["ready"] = False
+        if os.environ.get("KRITA_SHELF_CATALOG") and not report["candidates"][0].get("reason"):
+            report["plugins"] = plugin_choices(manage["paths"]()[0])
+        print(json.dumps(report))
         sys.exit(0)
-    require((WIN or sys.platform == "darwin") and sys.argv[1:], "Expected macOS or Windows")
+    if sys.platform == "linux" and sys.argv[1:2] not in (
+            ["--install"], ["--update"], ["--enable"], ["--disable"], ["--restore"], ["--uninstall"]):
+        sys.exit("Linux maintenance is read-only without a confirmed single-plugin target.")
+    require((WIN or sys.platform in ("darwin", "linux")) and sys.argv[1:], "Unsupported platform")
     root, rc = manage["paths"]()
     manage["settings"](root, rc)
     mode, *args = sys.argv[1:]
+    if sys.platform == "linux":
+        require(len(args) == 1, "Expected exactly one plugin")
     known = set(json.loads(Path("plugins.json").read_text())) | {"ai_diffusion", "brush_variants"}
     require(set(args if mode.startswith("--") else sys.argv[1:]) <= known, "Unknown plugin name")
     if mode in ("--inventory", "--online"):

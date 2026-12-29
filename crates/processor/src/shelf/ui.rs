@@ -101,7 +101,11 @@ impl Shelf {
         self.busy = Some(job.clone());
         self.expanded = false;
         self.failed = false;
-        self.message = format!("正在{}…", job.title());
+        self.message = if cfg!(windows) && job.writes() {
+            "请保存作品并正常退出 Krita，随后自动执行本次操作。再次运行授权命令可撤销。".into()
+        } else {
+            format!("正在{}…", job.title())
+        };
         cx.notify();
         let task = cx.background_executor().spawn(async move { job.run() });
         cx.spawn(async move |this, cx| {
@@ -175,7 +179,16 @@ impl Shelf {
         if self.busy.is_some()
             || (job.writes()
                 && (self.library.rows.is_empty()
-                    || self.library.running
+                    || (cfg!(windows)
+                        && !matches!(
+                            job,
+                            Job::Install(_)
+                                | Job::Update(_)
+                                | Job::Toggle(_, _)
+                                | Job::Uninstall(_)
+                                | Job::Restore(_)
+                        ))
+                    || (!cfg!(windows) && self.library.running)
                     || !self.library.write_blocker.is_empty()))
             || (self.library.repair
                 && job.writes()
@@ -198,6 +211,9 @@ impl Shelf {
                 Job::Update(name) => format!("只更新 {name}。若检测到本地改动，将保留现有文件。"),
                 _ => "更新已安装的维护版插件和笔刷，处理收件箱，并按需重建共享库。不会安装缺少的插件。".into(),
             };
+            let detail = if cfg!(windows) {
+                format!("{detail}\n继续后请保存作品并正常退出 Krita。仅本次操作有效。")
+            } else { detail };
             let answer = window.prompt(PromptLevel::Info, job.title(), Some(&detail),
                 &[PromptButton::ok("继续"),PromptButton::cancel("取消")],cx);
             let job = job.clone();
@@ -398,6 +414,8 @@ impl Render for Shelf {
                     )
                     .child(muted(if !lib.write_blocker.is_empty() {
                         "只读 · 宿主与资源目录未验证"
+                    } else if cfg!(windows) {
+                        "已确认运行中的 Krita 6 · 限一次插件操作"
                     } else if lib.repair {
                         "修复模式 · 退出 Krita 后恢复"
                     } else if lib.running {

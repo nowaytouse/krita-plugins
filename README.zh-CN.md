@@ -1,6 +1,6 @@
 # Krita 插件维护仓库
 
-**[Krita Shelf](docs/SHELF.md)** 在 Linux 上只读检查候选资源库，Windows 支持只读浏览和诊断，macOS 还可管理已安装插件。
+**[Krita Shelf](docs/SHELF.md)** 在 Windows 和 Linux 默认只读。使用 Krita 6 内的 Shelf Trial 确认独占资源库后，可授权一次单插件操作。macOS 保留原有管理功能。
 
 [下载最新版本](https://github.com/nowaytouse/krita-plugins/releases/latest) · [可选的 Krita 配置](docs/PROFILE.md) · [上游版本清单](plugins.json) · [维护记录](CHANGELOG.md)
 

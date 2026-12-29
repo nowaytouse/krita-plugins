@@ -1,4 +1,4 @@
-"""The only action runs on an explicit user request inside Krita."""
+"""Trial and host confirmation run only on explicit user requests."""
 from pathlib import Path
 import json
 import sqlite3
@@ -44,6 +44,64 @@ def trial(app, selection):
         raise ValueError("Krita 未能切换到选定预设，请检查资源库。")
 
 
+def identity(path):
+    st = path.stat()
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+
+
+def confirm_host(app):
+    """Explicit one-use consent. Never invoked when the extension loads."""
+    from PyQt6.QtCore import QCoreApplication, QStandardPaths, qVersion
+    import os
+    import sys
+    import tempfile
+    import time
+
+    root = Path(app.getAppDataLocation())
+    state = root.parent/"krita-plugin-maintenance"
+    ticket = state/"shelf-once.json"
+    for path in (root, *root.parents, state, ticket):
+        if path.is_symlink() or (os.name == "nt" and os.path.lexists(path)
+                                and path.lstat().st_file_attributes & 1024):
+            raise ValueError("Linked maintenance directory")
+    if ticket.exists():
+        ticket.unlink()
+        QMessageBox.information(None, "Shelf", "Previous permission removed. Run again to confirm a new change.")
+        return
+    if sys.platform not in ("win32", "linux") or any(
+            k in os.environ for k in ("FLATPAK_ID", "SNAP", "APPX_PACKAGE_FAMILY_NAME")):
+        raise ValueError("Unsupported host")
+    version = app.version()
+    if not version.startswith("6.") or not qVersion().startswith("6.") or sys.version_info.major != 3:
+        raise ValueError("Krita 6 with PyQt6 required")
+    rc = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericConfigLocation))/"kritarc"
+    exe = Path(QCoreApplication.applicationFilePath()).resolve(strict=True)
+    binary = Path(os.environ.get("APPIMAGE", str(exe)))
+    mount = os.environ.get("APPDIR", "")
+    kind = "appimage" if "APPIMAGE" in os.environ else "native"
+    if kind == "appimage" and (not mount or any(os.path.lexists(str(binary)+s) for s in (".home", ".config"))):
+        raise ValueError("Portable AppImage profiles are read-only")
+    if not rc.is_file() or not root.is_dir() or not binary.is_file():
+        raise ValueError("Start Krita with a saved, standard profile first.")
+    answer = QMessageBox.question(None, "Shelf · One plugin change",
+        f"Krita {version} · PyQt6\n{binary}\nResources: {root}\nSettings: {rc}\n\n"
+        "Check About and Open Resource Folder. Is this profile used ONLY by this Krita 6 installation? "
+        "Choose No for shared, portable or uncertain profiles. Allow one plugin operation for 3 minutes?",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+    if answer != QMessageBox.StandardButton.Yes:
+        return
+    data = dict(exclusive=True, version=version, qt=6, python=3, pid=os.getpid(), created=time.time(),
+                root=str(root), rc=str(rc), directory=identity(root)[:2], binary=str(binary),
+                image=identity(binary), exe=str(exe), kind=kind, mount=mount)
+    state.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=state, delete=False) as output:
+        output.write(json.dumps(data).encode())
+    Path(output.name).replace(ticket)
+    QMessageBox.information(None, "Shelf",
+        "Keep Krita open. Refresh Shelf and choose one plugin operation. "
+        "Then save your work and close Krita normally. Run this action again to revoke.")
+
+
 class ShelfTrial(Extension):
     def setup(self):
         pass
@@ -51,6 +109,16 @@ class ShelfTrial(Extension):
     def createActions(self, window):
         action = window.createAction("shelf_trial", "Shelf 试画", "tools/scripts")
         action.triggered.connect(self.run)
+        import sys
+        if sys.platform in ("linux", "win32"):
+            grant = window.createAction("shelf_allow_once", "Shelf · Allow / revoke one change", "tools/scripts")
+            grant.triggered.connect(self.confirm)
+
+    def confirm(self):
+        try:
+            confirm_host(Krita.instance())
+        except (OSError, ValueError, RuntimeError):
+            QMessageBox.warning(None, "Shelf", "Cannot confirm this profile. No new permission granted.")
 
     def run(self):
         app = Krita.instance()

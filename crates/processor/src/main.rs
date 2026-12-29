@@ -392,8 +392,8 @@ fn main() -> Result<()> {
     if maintenance {
         ensure!(
             cfg!(any(target_os = "macos", windows))
-                || (cfg!(target_os = "linux") && mode == "diagnose"),
-            "Krita maintenance requires macOS or Windows. On Linux use cargo plugins diagnose (read-only)"
+                || (cfg!(target_os = "linux") && (mode == "diagnose" || single)),
+            "Linux supports diagnose and confirmed single-plugin actions only (otherwise read-only)"
         );
         let mut cmd = Command::new(if cfg!(windows) {
             "python.exe"

@@ -1,4 +1,4 @@
-// Linux deliberately exposes only the read-only, path-free diagnostic report.
+// Start with path-free diagnostics. Each mutation requires a live host grant.
 use anyhow::{Context as _, Result, ensure};
 use gpui::{prelude::*, *};
 use serde::Deserialize;
@@ -9,6 +9,9 @@ struct Report {
     platform: String,
     writable: bool,
     candidates: [Profile; 2],
+    ready: bool,
+    #[serde(default)]
+    plugins: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -20,12 +23,17 @@ struct Profile {
     reason: Option<String>,
 }
 
-fn read() -> Result<Report> {
+fn helper() -> Result<Command> {
     let exe = env::current_exe()?.with_file_name("krita-plugins");
-    let output = Command::new(&exe)
-        .current_dir(exe.with_file_name("Resources"))
-        .arg("diagnose")
-        .output()?;
+    let mut cmd = Command::new(&exe);
+    cmd.current_dir(exe.with_file_name("Resources"))
+        .env("KRITA_SHELF_CATALOG", "1")
+        .env("KRITA_SHELF_VIEW", "1");
+    Ok(cmd)
+}
+
+fn read() -> Result<Report> {
+    let output = helper()?.arg("diagnose").output()?;
     ensure!(output.status.success(), "diagnosis failed");
     let report: Report = serde_json::from_slice(&output.stdout)?;
     ensure!(
@@ -41,9 +49,113 @@ fn read() -> Result<Report> {
 #[derive(Default)]
 struct Shelf {
     result: Option<Result<Report>>,
+    selected: String,
+    message: String,
+    busy: bool,
 }
 
 impl Shelf {
+    fn change(&mut self, op: &'static str, name: String, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.message =
+            "Save your work and exit Krita normally. Run the bridge again to cancel.".into();
+        cx.notify();
+        let task = cx.background_executor().spawn(async move {
+            let result = helper()?.args([op, &name]).output()?;
+            anyhow::Ok(result.status.success())
+        });
+        cx.spawn(async move |this, cx| {
+            let success = matches!(task.await, Ok(true));
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.message = if success {
+                    "Request completed. Verify the status below."
+                } else {
+                    "Stopped. Recheck the host, consent, local edits and network before retrying."
+                }
+                .into();
+                this.refresh(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn catalog(&self, report: &Report, cx: &Context<Self>) -> Div {
+        let mut list = div().flex().flex_wrap().gap_2();
+        for (name, status) in &report.plugins {
+            let key = name.clone();
+            let selected = self.selected == key;
+            list = list.child(
+                div()
+                    .id(SharedString::from(key.clone()))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .bg(rgb(if selected { 0x6246c5 } else { 0xffffff }))
+                    .text_color(rgb(if selected { 0xffffff } else { 0x252437 }))
+                    .child(format!("{name} · {status}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected = key.clone();
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut controls = div().flex().gap_3();
+        if report.ready && !self.busy {
+            let ops: &[&'static str] = match report.plugins.get(&self.selected).map(String::as_str)
+            {
+                Some("available") => &["install"],
+                Some("disabled") => &["enable", "update", "uninstall"],
+                Some("enabled") => &["disable", "update", "uninstall"],
+                Some("removed") => &["restore"],
+                _ => &[],
+            };
+            for &op in ops {
+                let name = self.selected.clone();
+                controls=controls.child(div().id(op).px_3().py_2().rounded_md().cursor_pointer()
+                    .bg(rgb(0x6246c5)).text_color(rgb(0xffffff)).child(op)
+                    .on_click(cx.listener(move|this,_,window,cx|{
+                        let text=format!("{op} {name}? New installs start disabled. Enabling a plugin runs code on the next start. Save your work and close Krita after confirming.");
+                        let answer=window.prompt(PromptLevel::Info,"One plugin change",Some(&text),
+                            &[PromptButton::ok("Continue"),PromptButton::cancel("Cancel")],cx);
+                        let plugin=name.clone();
+                        cx.spawn(async move|this,cx|{
+                            if let Ok(0)=answer.await {
+                                let _=this.update(cx,|this,cx|this.change(op,plugin,cx));
+                            }
+                        }).detach();
+                    })));
+            }
+        }
+        let hint = if report.ready {
+            "Krita 6 connected. Select one managed plugin or install an available one."
+        } else {
+            "Import Shelf-Trial.zip in Krita 6. Run Tools → Scripts → Shelf · Allow / revoke one change, then Refresh."
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .flex_1()
+            .min_h_0()
+            .child("Maintained plugins")
+            .child(hint)
+            .child(controls)
+            .child(self.message.clone())
+            .child(
+                div()
+                    .id("catalog")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(list),
+            )
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.result = None;
         cx.notify();
@@ -106,12 +218,8 @@ impl Render for Shelf {
                     .font_weight(FontWeight::BOLD)
                     .child("Krita Shelf"),
             )
-            .child(
-                div()
-                    .text_color(rgb(0x6246c5))
-                    .child("Linux   /   Read only"),
-            );
-        if self.result.is_some() {
+            .child(div().text_color(rgb(0x6246c5)).child("Linux   /   Krita 6"));
+        if self.result.is_some() && !self.busy {
             header = header.child(
                 div()
                     .id("refresh")
@@ -145,7 +253,7 @@ impl Render for Shelf {
                 ));
                 body.child(div().flex().gap_4().child(card(native,"Native / XDG")).child(card(flatpak,"Flatpak")))
                     .child("A descriptor does not confirm plugin loading. Portable AppImage paths may differ.")
-                    .child("Maintained plugins require Krita 6 and PyQt6. Host version and Python support are unverified.")
+                    .child(self.catalog(report,cx))
             }
         }
     }
@@ -164,23 +272,28 @@ pub fn launch() -> Result<()> {
         "Extract both Shelf executables together"
     );
     gpui_platform::application().run(|cx| {
-        let bounds = Bounds::centered(None, size(px(850.), px(465.)), cx);
+        let bounds = Bounds::centered(None, size(px(850.), px(675.)), cx);
         let window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(770.), px(440.))),
+                window_min_size: Some(size(px(770.), px(630.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Krita Shelf".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
             },
-            |_, cx| {
-                cx.new(|cx| {
+            |window, cx| {
+                let view = cx.new(|cx| {
                     let mut shelf = Shelf::default();
                     shelf.refresh(cx);
                     shelf
-                })
+                });
+                let handle = view.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    handle.upgrade().is_none_or(|v| !v.read(cx).busy)
+                });
+                view
             },
         );
         cx.on_window_closed(|cx, _| cx.quit()).detach();

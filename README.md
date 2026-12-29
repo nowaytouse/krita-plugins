@@ -1,6 +1,6 @@
 # Krita Plugins
 
-**[Krita Shelf](docs/SHELF.md)** runs read-only profile checks on Linux and offers read-only browsing and diagnostics on Windows. macOS also supports managing installed plugins.
+**[Krita Shelf](docs/SHELF.md)** can manage one plugin at a time on confirmed Windows and Linux Krita 6 profiles. Start in read-only mode and use Shelf Trial inside Krita to grant one change. macOS retains its existing management tools.
 
 [中文](README.zh-CN.md) · [Downloads](https://github.com/nowaytouse/krita-plugins/releases/latest) · [Optional Krita profile](docs/PROFILE.md) · [Tracked revisions](plugins.json) · [Changes](CHANGELOG.md)
 

@@ -13,13 +13,13 @@ update = runpy.run_path("crates/processor/src/update.py")["update"]
 scope = update.__globals__
 manage = scope["manage"]
 running = scope["running"]
-write_blocker = scope["write_blocker"]
+authorization = scope["authorization"]
 name = "timer_watch"
 
 
 class Shelf(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(scope, running=lambda: False, write_blocker=lambda: ""))
+        self.enterContext(patch.dict(scope, running=lambda: False, authorization=lambda *_: None))
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = dict(os.environ, HOME=str(self.home), APPDATA=str(self.home),
                         LOCALAPPDATA=str(self.home), XDG_DATA_HOME=str(self.home/"data"),
@@ -117,7 +117,7 @@ class Shelf(unittest.TestCase):
             self.assertFalse((self.state/"repair.json").exists())
 
     def test_windows_unknown_or_shared_target_is_read_only(self):
-        with patch.dict(scope, WIN=True, write_blocker=write_blocker):
+        with patch.dict(scope, WIN=True, authorization=authorization):
             for marker in (None, "6.0", "5.3"):
                 if marker:
                     (self.root/("krita-"+marker)).touch()

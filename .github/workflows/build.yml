@@ -37,6 +37,7 @@ jobs:
       - run: cargo clippy --locked --features store --all-targets -- -D warnings
       - run: cargo test --locked --features store --bin krita-shelf
       - run: python3 -I -B scripts/stage-linux.py
+      - run: python3 -I -B tests/host_binding.py
       - name: Check packaged CLI and refresh the native window on a virtual X11 display
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
@@ -79,6 +80,7 @@ jobs:
         run: |
           ./scripts/build-shelf.ps1
           python -I -B tests/shelf.py
+          python -I -B tests/host_binding.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows'
         with:

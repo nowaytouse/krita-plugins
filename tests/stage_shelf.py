@@ -19,7 +19,7 @@ class Stage(unittest.TestCase):
     def setUp(self):
         self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
         self.files = ["plugins.json", "brushes.json", "extras.json", "LICENSE", "patches/trial.patch"]
-        self.files += ["crates/processor/src/" + name for name in ("update.py", "assets.py", "management.py", "bundles.py")]
+        self.files += ["crates/processor/src/" + name for name in ("host.py", "update.py", "assets.py", "management.py", "bundles.py")]
         self.trial = ["shelf_trial.desktop", "shelf_trial/__init__.py"]
         for name in self.files + ["trial/" + n for n in self.trial]:
             path = Path(name)

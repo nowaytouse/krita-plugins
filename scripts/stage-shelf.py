@@ -131,7 +131,7 @@ def stage(windows):
     patches = sorted(Path("patches").glob("*.patch"))
     if not patches:
         raise SystemExit("Missing Shelf patches")
-    sources = [PROCESSOR / "src" / name for name in ("update.py", "management.py", "bundles.py", "assets.py")]
+    sources = [PROCESSOR / "src" / name for name in ("host.py", "update.py", "management.py", "bundles.py", "assets.py")]
     inputs = [Path("plugins.json"), Path("extras.json"), Path("brushes.json"), Path("LICENSE"), *patches, *sources]
     copies = [(binary, executables / binary.name) for binary in binaries]
     copies.extend((path, resources / path) for path in inputs)

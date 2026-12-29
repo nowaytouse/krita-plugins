@@ -4,9 +4,18 @@ Independent desktop client for Linux, Windows and macOS. The Rust + GPUI client 
 
 Maintained plugins require Krita 6 with PyQt6. Check the version in Krita and confirm that Python Plugin Manager is available. Verify the active resource folder in Krita before making changes, especially when multiple builds share settings. System Python runs Shelf helpers and cannot confirm Krita plugin support.
 
-**Linux** opens a read-only comparison of native XDG and Flatpak candidates. Click **Refresh** to rescan. The count refers to plugin descriptors, not loaded plugins. Without a display run `./krita-plugins diagnose` in the extracted directory or `cargo plugins diagnose` in a checkout. Portable AppImage locations are not inferred.
+## Allow one plugin change on Windows or Linux
 
-**Windows** currently supports browsing, inventory and diagnostics only. Shelf cannot yet prove which Krita installation owns a profile, whether it embeds PyQt6 or whether another installation shares it. A version marker does not unlock writes. This applies to ordinary, portable and Store builds. The management operations below remain available on macOS.
+Start read-only. Use a trusted build of Shelf and its matching **Shelf-Trial.zip**. The bridge is optional for browsing. This preview targets the standard Windows installation under Program Files, native Linux at `/usr/bin/krita` or `/usr/local/bin/krita`, and regular Linux AppImages with default XDG locations. Flatpak, Store, portable builds, custom paths and shared profiles are outside this workflow.
+
+1. Check **Help → About Krita** and **Open Resource Folder**. Stop if another Krita installation uses the same profile or you are unsure. Import the ZIP via **Tools → Scripts → Import Python Plugin from File**, enable **Shelf Trial** in Python Plugin Manager and restart Krita.
+2. Run **Tools → Scripts → Shelf · Allow / revoke one change**. Compare the displayed executable, resources and settings with your installation. Confirm only for an exclusive Krita 6 profile. Run the action again to revoke or clear an old request.
+3. Keep Krita open. Refresh Shelf, select a plugin and confirm one operation within three minutes. Save your work and exit Krita normally when prompted. Shelf never closes Krita. If the request expires, refresh and start again.
+4. Install and restore leave plugins disabled. Check the source before granting a separate enable operation. Update preserves activation. Uninstall moves the managed copy to quarantine for offline restore. Local edits, conflicting descriptors, a restarted host or changed profile stop the operation.
+
+The bridge reports the running host and PyQt6 binding. Shelf checks the live process, executable and profile again under its maintenance lock. Your confirmation covers other installations that are offline and cannot be detected reliably. This local consent assumes trusted software running as your user. It cannot protect against another program with the same permissions.
+
+Linux compares XDG and Flatpak candidates. Descriptor counts do not establish loading. Run `./krita-plugins diagnose` from the extracted package to check readiness without a display. For single-plugin CLI operations keep Krita open until the terminal asks you to close it. Bulk maintenance and repair below remain macOS-only in Shelf.
 
 ## Build and launch
 

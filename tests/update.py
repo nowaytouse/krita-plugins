@@ -33,18 +33,7 @@ def pack(path, body, md5=None, add=False):
     return scope["sha"](path)
 
 
-def release(version, extra=None, metadata="Name=Ink\nServiceTypes=Krita/PythonPlugin\n"):
-    with ZipFile("fork.zip", "w") as z:
-        z.writestr("ORIGIN.txt", "Channel: fork\n")
-        z.writestr("ink.desktop", f"[Desktop Entry]\n{metadata}X-KDE-Library=ink\n")
-        z.writestr("ink/__init__.py", f"version = {version}")
-        if extra:
-            z.writestr(extra, b"")
-    data = Path("fork.zip").read_bytes()
-    files = [data, (hashlib.sha256(data).hexdigest()+"  ink-fork.zip\n").encode()]
-    assets = [{"name": key, "id": i, "digest": "sha256:"+hashlib.sha256(files[i]).hexdigest()}
-              for i, key in enumerate(["ink-fork.zip", "SHA256SUMS"])]
-    return {"tag_name": f"v1.0.{version}", "assets": assets}, files
+release = runpy.run_path("tests/synthetic_release.py")["release"]
 
 
 def api(endpoint, accept="", output=None):
@@ -70,7 +59,7 @@ def rejected():
     raise AssertionError("Unexpected success")
 
 
-with tempfile.TemporaryDirectory() as td, patch.dict(scope, api=api, running=lambda: False, write_blocker=lambda: ""):
+with tempfile.TemporaryDirectory() as td, patch.dict(scope, api=api, running=lambda: False, authorization=lambda *_: None):
     old_cwd = Path.cwd()
     os.chdir(td)
     try:
