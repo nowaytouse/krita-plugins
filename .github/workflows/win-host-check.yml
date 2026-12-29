@@ -1,0 +1,34 @@
+name: Isolated Windows Krita host
+on:
+  push:
+    branches: [qa/shelf-win-9321bdfa]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  host:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify archived Shelf and KDE portable ZIPs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:RUNNER_ENVIRONMENT -ne "github-hosted") { throw "Disposable runners only" }
+          gh api repos/nowaytouse/krita-plugins/actions/artifacts/18127793950/zip > shelf.zip
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash shelf.zip).Hash -ne "854b322d2ec17e49074032af15d80d05b559ee8fda4bb948fa7ce41f498c4146") { throw "Shelf artifact mismatch" }
+          Remove-Item Env:GH_TOKEN
+          curl.exe -q -fsSL --max-time 200 --retry 1 --proto "=https" -o kde.zip https://download.kde.org/stable/krita/6.0.5/krita-x64-6.0.5.zip
+          if ($LASTEXITCODE -ne 0 -or (Get-Item kde.zip).Length -ne 253009699 -or (Get-FileHash kde.zip).Hash -ne "94e980e55a3841e4b5222e283bbaa604ebb44df94aef6eceb069642e0994b484") { throw "KDE artifact mismatch" }
+          Write-Output "PASS official Krita x64 portable 6.0.5 and Shelf 9321bdfa SHA256"
+          7z x -y -bso0 -bsp0 -oshelf shelf.zip
+          if ($LASTEXITCODE) { throw "Shelf unpack failed" }
+          7z x -y -bso0 -bsp0 -okde kde.zip
+          if ($LASTEXITCODE) { throw "KDE unpack failed" }
+      - name: Check visible Qt actions, portable refusal and staged native layout
+        run: python -I -B -u tests/windows_host.py
