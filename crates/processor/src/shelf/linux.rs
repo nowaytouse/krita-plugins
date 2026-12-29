@@ -52,6 +52,7 @@ struct Shelf {
     selected: String,
     message: String,
     busy: bool,
+    bridge_seen: bool,
 }
 
 impl Shelf {
@@ -63,20 +64,35 @@ impl Shelf {
         self.message =
             "Save your work and exit Krita normally. Run the bridge again to cancel.".into();
         cx.notify();
+        let plugin = name.clone();
         let task = cx.background_executor().spawn(async move {
-            let result = helper()?.args([op, &name]).output()?;
-            anyhow::Ok(result.status.success())
+            let result = helper()?.args([op, &plugin]).output()?;
+            ensure!(result.status.success(), "operation stopped");
+            let updated = format!("UPDATED {plugin}");
+            anyhow::Ok(
+                String::from_utf8_lossy(&result.stdout)
+                    .lines()
+                    .any(|line| line == updated),
+            )
         });
         cx.spawn(async move |this, cx| {
-            let success = matches!(task.await, Ok(true));
+            let outcome = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                this.message = if success {
-                    "Request completed. Verify the status below."
-                } else {
-                    "Stopped. Recheck the host, consent, local edits and network before retrying."
-                }
-                .into();
+                let status = match (op, outcome) {
+                    (_, Err(_)) => "Stopped. Check consent, local edits and network access.",
+                    ("install", _) => {
+                        "Installed, disabled. Enable separately after reviewing the source."
+                    }
+                    ("enable", _) => "Enabled. Start Krita to load the plugin.",
+                    ("disable", _) => "Disabled for the next start.",
+                    ("update", Ok(true)) => "Updated. Activation setting preserved.",
+                    ("update", Ok(false)) => "No plugin files changed.",
+                    ("uninstall", _) => "Removed. Choose restore to bring it back disabled.",
+                    ("restore", _) => "Restored, disabled. Enable separately to load it.",
+                    _ => "Check the status below.",
+                };
+                this.message = format!("{name} · {status}");
                 this.refresh(cx);
             });
         })
@@ -99,6 +115,9 @@ impl Shelf {
                     .text_color(rgb(if selected { 0xffffff } else { 0x252437 }))
                     .child(format!("{name} · {status}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.busy {
+                            return;
+                        }
                         this.selected = key.clone();
                         cx.notify();
                     })),
@@ -126,12 +145,25 @@ impl Shelf {
                     .text_color(rgb(0xffffff))
                     .child(op);
                 controls = controls.child(button.on_click(cx.listener(move |_, _, window, cx| {
-                    let text = format!(
-                        "{op} {name}? New installs start disabled. Enabling a plugin runs code on the next start. Save your work and close Krita after confirming."
-                    );
+                    // GPUI's Linux fallback prompt clips long lines instead of wrapping.
+                    let effect = match op {
+                        "install" => "Install this plugin?\nIt will start disabled.",
+                        "enable" => {
+                            "Enable this plugin?\nIts code will run next time\nyou start Krita."
+                        }
+                        "disable" => "Disable this plugin?\nIts files will stay in place.",
+                        "update" => {
+                            "Update this plugin?\nIf enabled, the new code\nwill run on next start."
+                        }
+                        "uninstall" => "Remove this plugin?\nYou can restore it later.",
+                        "restore" => "Restore this plugin?\nIt will start disabled.",
+                        _ => return,
+                    };
+                    let text =
+                        format!("{effect}\nAfter confirming, save your\nwork and close Krita.");
                     let answer = window.prompt(
                         PromptLevel::Info,
-                        "One plugin change",
+                        &name,
                         Some(&text),
                         &[PromptButton::ok("Continue"), PromptButton::cancel("Cancel")],
                         cx,
@@ -141,12 +173,17 @@ impl Shelf {
                         if let Ok(0) = answer.await {
                             let _ = this.update(cx, |this, cx| this.change(op, plugin, cx));
                         }
-                    }).detach();
+                    })
+                    .detach();
                 })));
             }
         }
-        let hint = if report.ready {
+        let hint = if self.busy {
+            "Waiting for Krita to close or for the change to finish."
+        } else if report.ready {
             "Krita 6 connected. Select one managed plugin or install an available one."
+        } else if self.bridge_seen {
+            "Next change: in Krita, run Tools → Scripts → Shelf · Allow / revoke one change, then Refresh."
         } else {
             "Import Shelf-Trial.zip in Krita 6. Run Tools → Scripts → Shelf · Allow / revoke one change, then Refresh."
         };
@@ -177,6 +214,7 @@ impl Shelf {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                this.bridge_seen |= result.as_ref().is_ok_and(|report| report.ready);
                 this.result = Some(result);
                 cx.notify();
             });
@@ -245,7 +283,10 @@ impl Render for Shelf {
                     .text_color(rgb(0xffffff))
                     .hover(|d| d.bg(rgb(0x5137b4)))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.message.clear();
+                        this.refresh(cx);
+                    })),
             );
         }
         body = body
