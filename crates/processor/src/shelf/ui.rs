@@ -183,7 +183,7 @@ impl Shelf {
         btn.on_click(cx.listener(move |this,_,window,cx| {
             if !job.writes() { this.start(job.clone(),cx); return; }
             let detail = match &job {
-                Job::Install(name) => format!("从维护版发布页下载并安装 {name}。沿用现有启用设置。"),
+                Job::Install(name) => format!("从维护版发布页下载并安装 {name}。安装后保持停用，请确认来源和 Krita 6 兼容性后再启用。"),
                 Job::Toggle(name,_) => format!("{} {name}。设置在 Krita 下次启动时生效。",job.title()),
                 Job::Uninstall(name) => format!("停用 {name}，移出加载目录。保留设置和恢复文件，稍后可恢复。"),
                 Job::Restore(name) => format!("将 {name} 还原至插件目录，保持停用。"),

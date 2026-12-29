@@ -97,10 +97,7 @@ def unpack(path, folder, *, official_client=False):
                 shutil.copyfileobj(src, target)
             if name.endswith(".py"):
                 compile(dest.read_bytes(), name, "exec")
-    cfg = configparser.ConfigParser(interpolation=None)
-    cfg.read(folder.with_name(module + ".desktop"), encoding="utf-8")
-    require(cfg["Desktop Entry"]["X-KDE-Library"] == module and
-            (folder / "__init__.py").is_file(), "Wrong plugin identity")
+    manage["valid_plugin"](folder.parent, module)
 
 
 def package_extra(out, name):
@@ -161,9 +158,12 @@ def prepare_client(module):
 def running():
     if WIN:
         exe = Path(os.environ["SystemRoot"])/"System32/tasklist.exe"
-        result = subprocess.run([exe, "/FI", "IMAGENAME eq krita.exe", "/FO", "CSV", "/NH"],
-                                capture_output=True, check=True, timeout=15)
-        return b'"krita.exe"' in result.stdout.lower()
+        result = subprocess.run([exe, "/FO", "CSV", "/NH"], capture_output=True,
+                                check=True, timeout=15)
+        rows = result.stdout.splitlines()
+        require(rows and all(re.match(rb'^"[^"]+","[0-9]+",', line) for line in rows),
+                "Cannot determine Krita status")
+        return any(line.lower().startswith((b'"krita.exe",', b'"krita.com",')) for line in rows)
     status = subprocess.run(["/usr/bin/pgrep", "-xi", "krita"], stdout=subprocess.DEVNULL).returncode
     require(status in (0, 1), "Cannot determine Krita status")
     return status == 0
@@ -451,17 +451,48 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
         if action:
             return manage["change"](root, rc, state, work, action, modules, replace, running, fingerprint)
         require(not os.path.lexists(state/"repair.json"), "Finish Shelf repair mode first")
+        if single or install:
+            require(len(modules) == 1, "Expected exactly one plugin")
         if install:
             require(plain(state/"removed") and not os.path.lexists(state/"removed"/modules[0]),
                     "Restore quarantined plugin first")
+        folder = root/"pykrita"
+        if install:
+            require(rc is not None, "Settings required for installation")
+            require(not os.path.lexists(folder/(modules[0]+".desktop")), "Plugin already exists")
+        dirs = manage["directory_ids"](root, folder, state)
+        settings = manage["settings"](root, rc) if rc else None
+        index = manage["plugin_index"](folder)
+
         record = state / "installed.json"
-        require(not record.is_symlink(), "Invalid receipt")
-        original = json.loads(record.read_text()) if record.exists() else {}
+        require(plain(record), "Invalid receipt")
+        old_record = record.read_bytes() if record.exists() else None
+
+        def check_target():
+            require(manage["directory_ids"](root, folder, state) == dirs
+                    and plain(record) and (record.read_bytes() if record.exists() else None) == old_record
+                    and (not rc or manage["settings"](root, rc) == settings)
+                    and manage["plugin_index"](folder) == index, "Krita resources or settings changed")
+            if install:
+                require(modules[0].casefold() not in {key.casefold() for key in index}
+                        and not os.path.lexists(folder/(modules[0]+".py")), "Plugin already exists")
+
+        original = json.loads(old_record) if old_record is not None else {}
         receipt = copy.deepcopy(original)
-        if single or install:
-            require(len(modules) == 1, "Expected exactly one plugin")
-            require(install or os.path.lexists(root / "pykrita" / modules[0]), "Plugin absent")
+        if single and not install:
+            require(os.path.lexists(folder/modules[0]), "Plugin absent")
+        if install:
+            require(not running(), "Close Krita before installing plugins")
+            check_target()
         pending = prepare_plugins(root, modules, receipt, work, Path("target/dist"), install=install)
+        settings_pairs = []
+        if install:
+            after = manage["flags"](settings, {modules[0]: False})[1]
+            if settings != after:
+                staged = work/"kritarc"
+                staged.write_bytes(after)
+                staged.chmod(0o600)
+                settings_pairs.append((staged, rc))
         brushes, before = ([], {}) if single or install else prepare_brushes(root, receipt, work)
         pending += brushes
         if running():
@@ -480,6 +511,11 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
         new.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
         if pending:
             def verify(expected):
+                if expected is receipt:
+                    if install:
+                        require(manage["settings"](root, rc) == after, "Activation readback failed")
+                    require(json.loads(record.read_bytes()) == receipt, "Receipt readback failed")
+                    manage["plugin_index"](folder)
                 if expected is original:
                     for name, checksum in before.items():
                         require(sha(root / name) == checksum, f"Brush changed during update: {name}")
@@ -498,13 +534,15 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
 
             verify(original)
             require(not running(), "Krita started during verification")
+            check_target()
             if install:
-                (root / "pykrita").mkdir(exist_ok=True)
-            replace(pending + [(new, record)], backup, lambda: verify(receipt))
+                folder.mkdir(exist_ok=True)
+            replace(settings_pairs + pending + [(new, record)], backup, lambda: verify(receipt))
             for _, dest in pending:
                 if dest.suffix != ".desktop":
                     print("UPDATED", dest.name)
         elif not record.exists() or record.read_bytes() != new.read_bytes():
+            check_target()
             new.replace(record)
 
 
@@ -519,6 +557,7 @@ def inventory(root, modules, online, rc=None):
     tag, _, assets, notes = latest_release(receipt) if online else ("", [], {}, "")
     remote = remote_brushes() if online else {}
     rows = []
+    index = manage["plugin_index"](root/"pykrita")
     flags = manage["flags"](manage["settings"](root, rc))[0] if rc else {}
     plugins = json.loads(Path("plugins.json").read_text())
     plugins["ai_diffusion"] = {"repo": AI_REPO.removeprefix("repos/"), "upstream": AI_VERSION}
@@ -531,7 +570,7 @@ def inventory(root, modules, online, rc=None):
         if os.path.lexists(dest):
             status = "local"
             try:
-                manage["valid_plugin"](dest.parent, name)
+                require(index.get(name, ())[:2] == (name+".desktop", "__init__.py"), "Invalid plugin")
                 matches = prev and fingerprint(dest) == prev["files"]
             except (OSError, ValueError, configparser.Error):
                 matches = False
@@ -542,7 +581,7 @@ def inventory(root, modules, online, rc=None):
                     digest = asset["digest"]
                     require(re.fullmatch("sha256:[0-9a-f]{64}", digest), "Invalid release digest")
                     status = "current" if digest == "sha256:" + prev["zip"] else "update"
-        elif os.path.lexists(dest.parent / (name + ".desktop")):
+        elif name in index or os.path.lexists(dest.with_suffix(".py")) or os.path.lexists(dest.with_suffix(".desktop")):
             status = "local"
         elif os.path.lexists(state/"removed"/name):
             status = "removed"
@@ -554,10 +593,9 @@ def inventory(root, modules, online, rc=None):
                          enabled=flags.get(name, False), pin=entry["upstream"],
                          version=".".join(map(str, version_parts(prev.get("version"))))
                          if dest.is_dir() else ""))
-    for desktop in sorted((root/"pykrita").glob("*.desktop")):
-        if desktop.stem not in modules:
-            rows.append(dict(name=desktop.stem, kind="plugin", status="local",
-                             source="", url="", pin="", version=""))
+    for name in sorted(index.keys() - set(modules)):
+        rows.append(dict(name=name, kind="plugin", status="local", enabled=flags.get(name, False),
+                         source="", url="", pin="", version=""))
     local = json.loads(Path("brushes.json").read_text())
     for name in sorted(set(local) | {p.name for p in root.glob("*.bundle")}, key=str.casefold):
         require(Path(name).name == name and name.endswith(".bundle"), "Invalid brush name")
@@ -606,7 +644,8 @@ def inventory(root, modules, online, rc=None):
         elif group["testing"]:
             hint = "本组启用 " + ", ".join(group["testing"])
         else:
-            hint = "第三方插件已关闭，请先验证基线"
+            require(not any(flags.get(k) for k in index), "Plugin enabled during repair")
+            hint = "用户目录中的 Python 插件已关闭，请先验证基线"
     return dict(rows=rows, release=tag, notes=notes, running=running(), repair=bool(hint), hint=hint)
 
 
@@ -645,6 +684,6 @@ if __name__ == "__main__":
     elif mode in ("--install", "--update"):
         require(len(args) == 1 and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", args[0]),
                 "Invalid module")
-        update(root, args, single=True, install=mode == "--install")
+        update(root, args, single=True, install=mode == "--install", rc=rc)
     else:
-        update(root, sys.argv[1:])
+        update(root, sys.argv[1:], rc=rc)

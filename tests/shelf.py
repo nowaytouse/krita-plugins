@@ -12,6 +12,7 @@ from unittest.mock import patch
 update = runpy.run_path("crates/processor/src/update.py")["update"]
 scope = update.__globals__
 manage = scope["manage"]
+running = scope["running"]
 name = "timer_watch"
 
 
@@ -32,7 +33,7 @@ class Shelf(unittest.TestCase):
         self.plugin = self.folder/name
         self.plugin.mkdir(parents=True)
         (self.plugin/"__init__.py").write_text("raise AssertionError('Do not execute')")
-        (self.folder/(name + ".desktop")).write_text("[Desktop Entry]\nX-KDE-Library=timer_watch\n")
+        (self.folder/(name + ".desktop")).write_text("[Desktop Entry]\nName=Fixture\nServiceTypes=Krita/PythonPlugin\nX-KDE-Library=timer_watch\n")
         self.receipt = {"plugins": {name: {"version": "0.2.0", "files": scope["fingerprint"](self.plugin)}}}
         (self.state/"installed.json").write_text(json.dumps(self.receipt))
 
@@ -70,7 +71,7 @@ class Shelf(unittest.TestCase):
         for key in ("beta", "zulu"):
             (self.folder/key).mkdir()
             (self.folder/key/"__init__.py").touch()
-            (self.folder/(key+".desktop")).write_text("[Desktop Entry]\nX-KDE-Library="+key+"\n")
+            (self.folder/(key+".desktop")).write_text("[Desktop Entry]\nName=Fixture\nServiceTypes=Krita/PythonPlugin\nX-KDE-Library="+key+"\n")
         self.act("repair")
         with self.assertRaises(ValueError):
             self.act("reproduced")
@@ -82,6 +83,46 @@ class Shelf(unittest.TestCase):
         self.assertIn(name, scope["inventory"](self.root, [name], False, self.rc)["hint"])
         self.act("resume")
         self.assertEqual(self.rc.read_bytes(), original)
+
+    def test_module_identity(self):
+        for module, stem in (("alias", "other"), ("single", "single"), ("fourth", "fourth")):
+            (self.folder/(stem+".desktop")).write_text(
+                f"[Desktop Entry]\nName=Test\nServiceTypes=Krita/PythonPlugin\nX-KDE-Library={module}\n")
+            if module == "alias":
+                (self.folder/module).mkdir()
+                (self.folder/module/"__init__.py").touch()
+            else:
+                (self.folder/(module+".py")).write_text("raise AssertionError")
+        original = self.body.replace(b"[Keep]", b"enable_alias=true\nenable_single=true\nenable_fourth=true\n[Keep]")
+        self.rc.write_bytes(original)
+        rows = scope["inventory"](self.root, [name], False, self.rc)["rows"]
+        self.assertEqual({r["name"] for r in rows if r["kind"] == "plugin" and r.get("enabled")},
+                         {name, "alias", "single", "fourth"})
+        self.act("repair")
+        self.assertNotIn(b"=true", self.rc.read_bytes())
+        self.act("passed")
+        self.act("resume")
+        self.assertEqual(self.rc.read_bytes(), original)
+
+    def test_incomplete_scan_is_read_only(self):
+        duplicate = self.folder/"another.desktop"
+        duplicate.write_bytes(self.plugin.with_suffix(".desktop").read_bytes())
+        for data in (duplicate.read_bytes(), b"[Desktop Entry]\nName=unknown"):
+            duplicate.write_bytes(data)
+            with self.assertRaises(ValueError):
+                self.act("repair")
+            self.assertEqual(self.rc.read_bytes(), self.body)
+            self.assertFalse((self.state/"repair.json").exists())
+
+    def test_windows_console_process(self):
+        with patch.dict(scope, WIN=True), patch.dict(os.environ, SystemRoot=str(self.home)), \
+                patch.object(subprocess, "run") as run:
+            for image in (b"krita.com", b"KRITA.EXE", b"other.exe"):
+                run.return_value.stdout = b'"' + image + b'","123","Console","1","1 K"'
+                self.assertEqual(running(), image != b"other.exe")
+            run.return_value.stdout = b""
+            with self.assertRaises(ValueError):
+                running()
 
     def test_assets(self):
         import hashlib

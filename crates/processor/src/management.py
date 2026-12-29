@@ -33,7 +33,10 @@ def settings(root, rc):
     check(plain(rc), "Unexpected settings link")
     data = rc.read_bytes() if rc.exists() else b""
     for line in data.splitlines():
-        if line.startswith(b"ResourceDirectory=") and line.split(b"=", 1)[1]:
+        if line.strip().startswith(b"ResourceDirectory"):
+            check(line.startswith(b"ResourceDirectory="), "Ambiguous resource directory")
+            if not line.split(b"=", 1)[1]:
+                continue
             location = line.split(b"=", 1)[1].decode().replace("\\\\", "\\")
             check(Path(location).resolve() == root.resolve(), "Custom resource directory, operation stopped")
     return data
@@ -76,15 +79,62 @@ def flags(data, changes=None):
     return values, b"".join(result)
 
 
+def desktop_module(data):
+    config = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+    config.optionxform = str
+    try:
+        config.read_string(data.decode("utf-8-sig"))
+        entry = config["Desktop Entry"]
+    except (KeyError, configparser.Error) as error:
+        raise ValueError("Unreadable plugin descriptor") from error
+    name = entry.get("X-KDE-Library", "")
+    check(not config.defaults() and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name)
+          and entry.get("Name", "").strip() and entry.get("ServiceTypes") == "Krita/PythonPlugin",
+          "Incomplete or unsupported Krita plugin descriptor")
+    return name
+
+
+def plugin_index(folder):
+    """Map Krita library IDs to descriptors and entry points without importing code."""
+    check(plain(folder), "Linked plugin directory")
+    result = {}
+    if not folder.exists():
+        return result
+    seen = set()
+    for desktop in folder.iterdir():
+        if not desktop.name.lower().endswith(".desktop"):
+            continue
+        check(plain(desktop) and desktop.is_file(), "Invalid plugin descriptor")
+        data = desktop.read_bytes()
+        name = desktop_module(data)
+        check(name.casefold() not in seen, "Duplicate plugin identity")
+        seen.add(name.casefold())
+        package, single = folder/name, folder/(name+".py")
+        entry = package/"__init__.py" if package.exists() else single
+        check(all(plain(f) for f in (package, single, entry)) and entry.is_file()
+              and not (package.exists() and single.exists()), "Missing or ambiguous plugin entry point")
+        info = entry.stat()
+        result[name] = (desktop.name, entry.name, hashlib.sha256(data).digest(),
+                        info.st_ino, info.st_mtime_ns, info.st_size)
+    return result
+
+
 def valid_plugin(folder, name):
-    check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name), "Invalid module")
-    desktop = folder/(name + ".desktop")
-    module = folder/name
-    check(all(plain(p) for p in (folder, desktop, module, module/"__init__.py")) and
-          desktop.is_file() and (module/"__init__.py").is_file(), "Missing or linked plugin files")
-    config = configparser.ConfigParser(interpolation=None, strict=False)
-    config.read(desktop, encoding="utf-8")
-    check(config.get("Desktop Entry", "X-KDE-Library", fallback=None) == name, "Wrong module identity")
+    entry = plugin_index(folder).get(name)
+    check(entry and entry[:2] == (name+".desktop", "__init__.py"), "Expected a managed package")
+
+
+def directory_ids(*paths):
+    ids = []
+    for path in paths:
+        check(plain(path), "Unexpected directory link")
+        if path.exists():
+            check(path.is_dir(), "Invalid directory")
+            info = path.stat()
+            ids.append((info.st_dev, info.st_ino))
+        else:
+            ids.append(None)
+    return ids
 
 
 def repair_state(path):
@@ -105,6 +155,8 @@ def repair_state(path):
 def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
     """Caller holds the updater lock. Quarantine moves can be undone without a download."""
     folder = root/"pykrita"
+    dirs = directory_ids(root, folder, state)
+    index = plugin_index(folder)
     before = settings(root, rc)
     current, _ = flags(before)
     saved = state/"repair.json"
@@ -125,6 +177,8 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
             removed = state/"removed"
             source, target = (removed, folder) if mode == "restore" else (folder, removed)
             valid_plugin(source, name)
+            if mode == "restore":
+                check(name not in index and not os.path.lexists(folder/(name+".py")), "Plugin already exists")
             check(plain(state/"installed.json"), "Unsafe receipt")
             entry = json.loads((state/"installed.json").read_bytes())["plugins"][name]
             check(fingerprint(source/name) == entry["files"], "Local changes preserved")
@@ -136,10 +190,8 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
     elif mode in ("repair", "export"):
         if mode == "repair":
             check(not saved.exists(), "Repair already active")
-            # Include third-party plugins outside the catalog, never Krita's built-ins.
-            plugins |= {p.stem for p in folder.glob("*.desktop")
-                        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", p.stem)}
-        values = {p: current.get(p, False) for p in plugins if (folder/p).is_dir()}
+            plugins = set(index)
+        values = {p: current.get(p, False) for p in plugins if p in index}
         if mode == "repair":
             values = {p: True for p in values if values[p]}
             check(values, "No enabled third-party plugins")
@@ -155,9 +207,10 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
         suspects, testing = values["suspects"], values["testing"]
         check(len(suspects) > 1, "只剩一个候选，请恢复后单独验证。")
         check(testing or mode == "passed", "全部关闭后仍复现，请检查本体或资源。")
+        check(not {k for k in index if current.get(k)} - set(testing), "Plugin enabled during repair")
         for key in values["enabled"]:
             check(current.get(key, False) == (key in testing), "插件开关发生变化，请恢复后重试。")
-            valid_plugin(folder, key)
+            check(key in index, "Repair plugin no longer installed")
         candidates = testing if mode == "reproduced" else suspects[len(testing):]
         group = candidates[:len(candidates)//2]
         values.update(suspects=candidates, testing=group)
@@ -174,17 +227,11 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
         for key, value in values.items():
             check(type(value) is bool and (resume or key in plugins), "Unknown plugin or invalid setting")
             check(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", key), "Invalid module")
-            if not (folder/key).exists():
+            if key not in index:
                 print("SKIPPED", key, "not installed")
                 continue
-            if value:
-                try:
-                    valid_plugin(folder, key)
-                except (ValueError, configparser.Error, OSError):
-                    if not resume:
-                        raise
-                    print("SKIPPED", key, "invalid plugin remains disabled")
-                    continue
+            if value and not resume:
+                valid_plugin(folder, key)
             changes[key] = value
         check(resume or changes, "No matching plugins")
     else:
@@ -195,11 +242,14 @@ def change(root, rc, state, work, mode, modules, replace, running, fingerprint):
         new.write_bytes(after)
         new.chmod(0o600)
         pairs.append((new, rc))
-    check(settings(root, rc) == before and not running(), "Krita or settings changed during operation")
+    check(not running() and directory_ids(root, folder, state) == dirs
+          and settings(root, rc) == before and plugin_index(folder) == index,
+          "Krita, settings or plugins changed during operation")
 
     def verify():
         check(settings(root, rc) == after, "Settings verification failed")
         if mode in ("uninstall", "restore"):
+            valid_plugin(target, name)
             check(fingerprint(target/name) == entry["files"], "Plugin move verification failed")
         elif mode in ("repair", "export", "passed", "reproduced"):
             check(json.loads(dest.read_bytes()) == values, "Profile readback failed")

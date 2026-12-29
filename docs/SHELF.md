@@ -26,10 +26,10 @@ Keep the Windows executables and Resources together. Close both Shelf programs b
 | 操作 | 参数 | 行为 |
 | --- | --- | --- |
 | 清单与更新 | `inventory [--online]`、`update [MODULE]` | 单插件更新不处理笔刷。批量更新复用收件箱和共享素材重建 |
-| 安装 | `install MODULE` | 仅允许清单内的维护版。校验发布文件和插件身份 |
+| 安装 | `install MODULE` | 限清单内维护版。首次安装停用，已有受管插件更新保留开关。描述文件和入口检查不能证明插件可加载 |
 | 启停 | `enable MODULE`、`disable MODULE` | 只改 kritarc 的 [python] 开关，下次启动生效 |
 | 卸载与还原 | `uninstall MODULE`、`restore MODULE` | 核对安装指纹后移入维护目录 removed，保留设置。还原后保持停用 |
-| 修复模式 | `repair`、`resume` | 记录已启用的用户目录插件并停用，测试后恢复。缺件会明确跳过。修复期间暂停 Shelf 更新 |
+| 修复模式 | `repair`、`resume` | 记录已启用的用户目录插件并停用，测试后恢复。按 X-KDE-Library 识别目录或单文件入口。描述不完整、入口不明确或标识重复时停止写入。修复期间暂停 Shelf 更新 |
 | 分组排查 | `passed`、`reproduced` | 重启复测同一步骤，退出后刷新，反馈「未复现」或「仍复现」。每轮只启用初始集合的一部分，随时可恢复 |
 | 健康检查 | `diagnose` | 比较散装资源内容，检查已有共享库。macOS 额外在本地分析最多五份 Krita 崩溃报告 |
 | 跨设备配置 | `export`、`import` | 只交换清单中插件的开关。导出替换维护目录的 plugin-profile.json，复制到另一台机器后导入。仅导入可信文件 |
