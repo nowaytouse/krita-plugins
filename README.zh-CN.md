@@ -6,6 +6,10 @@
 
 Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部分仍依赖 PyQt5。两个版本使用同一插件标识，每个插件只需选一个。
 
+**安装后用 30 秒试画** · [下载 Krita 6 笔刷变体维护版](https://github.com/nowaytouse/krita-plugins/releases/latest/download/brush_variants-fork.zip)，按下表后的步骤导入，无需安装 Shelf。
+
+新建空白画布，从「设置 → 停靠面板」打开「笔刷变体」。选扁头笔刷画一笔，点两次「生成变体」，每次各画一笔。点「恢复原参数」后再画一笔，对比首尾两笔。中间的试画会保留在画布上。
+
 | 插件 | Krita 6 维护版 | 上游原版 |
 | --- | --- | --- |
 | Pigment.O 选色与采样 | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/pigment_o-fork.zip) | [下载](https://github.com/nowaytouse/krita-plugins/releases/latest/download/pigment_o-upstream.zip) |
@@ -23,7 +27,7 @@ Krita 6 请选择 **fork**。上游原版保留作者发布的插件代码，部
 
 ## 新增插件用法
 
-运行 `cargo plugins package` 后，在 `target/dist` 选择以下模块的 `-fork.zip`。完整构建需要 Python 3.11 以上和已登录的 GitHub CLI。
+如需从源码构建，运行 `cargo plugins package` 后，在 `target/dist` 选择以下模块的 `-fork.zip`。完整构建需要 Python 3.11 以上和已登录的 GitHub CLI。
 
 * `shortcut_composer` 在键盘快捷键中搜索 `Temporary eraser`，绑定空闲按键。长按擦除，松开恢复。环形菜单在「工具 → 脚本」中的 Shortcut Composer 配置。
 * `brush_variants` 在「设置 → 停靠面板」打开「笔刷变体」。连续生成后可恢复第一次变化前的参数。换画布后清空记录，换预设后不跨预设恢复。关闭内置 Mutator 可避免重复面板。

@@ -6,6 +6,10 @@
 
 This community collection tracks Krita plugins and builds maintained Krita 6 variants alongside upstream code. Each release includes Python sources, licenses, source identities and SHA-256 checksums.
 
+**30-second brush demo after [installation](#install)** · [Brush Variants for Krita 6](https://github.com/nowaytouse/krita-plugins/releases/latest/download/brush_variants-fork.zip) works without Shelf.
+
+On a blank canvas, open **Settings → Dockers → Brush Variants**. Pick a flat brush and paint a stroke. Click **Vary brush** twice, painting after each click. Choose **Restore original** and paint again. Compare the first and last strokes. The middle strokes stay on the canvas.
+
 | Plugin | Maintained for Krita 6 | Original source | Tracking policy |
 | --- | --- | --- | --- |
 | [Pigment.O](https://github.com/EyeOdin/Pigment.O) | [Picker + Sampler](https://github.com/nowaytouse/krita-plugins/releases/latest/download/pigment_o-fork.zip) | [ZIP](https://github.com/nowaytouse/krita-plugins/releases/latest/download/pigment_o-upstream.zip) | master + Qt 6 patch |
@@ -19,7 +23,7 @@ This community collection tracks Krita plugins and builds maintained Krita 6 var
 
 ## New plugin features
 
-Run `cargo plugins package` with Python 3.11+ and an authenticated GitHub CLI. Choose the corresponding `-fork.zip` in `target/dist`.
+To build from source, run `cargo plugins package` with Python 3.11+ and an authenticated GitHub CLI. Choose the corresponding `-fork.zip` in `target/dist`.
 
 * `shortcut_composer` adds pie menus and press/hold actions. Bind an unused key to **Temporary eraser** in keyboard shortcuts.
 * `brush_variants` adds a **Brush Variants** docker. Restore returns to the settings before the first variation on the same canvas and preset. Disable Krita's bundled Mutator to avoid duplicate panels.

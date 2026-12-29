@@ -1,5 +1,5 @@
 diff --git a/brush_variants/__init__.py b/brush_variants/__init__.py
-index 79e9fa6..959466c 100644
+index 79e9fa6..a83478c 100644
 --- a/brush_variants/__init__.py
 +++ b/brush_variants/__init__.py
 @@ -28,7 +28,7 @@ import math, random
@@ -31,36 +31,79 @@ index 79e9fa6..959466c 100644
          action.triggered.connect(self.mutate)
  
      def mutate(self):
-@@ -98,6 +102,12 @@ class Mutator(Extension):
+@@ -98,32 +102,46 @@ class Mutator(Extension):
          if view.document() == None:
              return
          
+-        #Brush mutations...
+-        newSize = view.brushSize() + calculate_mutation(clamp(sizeMutMax()[0], sizeMutMax()[1], view.brushSize()) * sizeMutMax()[2], nSizeMut)
+-        view.setBrushSize(clamp(1, 1000, newSize))
+-
+-        newRotation = view.brushRotation() + calculate_mutation(rotationMutMax, nRotationMut)
+-        view.setBrushRotation(newRotation)
+-        
+-        newOpacity = view.paintingOpacity() + calculate_mutation(opacityMutMax, nOpacityMut)
+-        view.setPaintingOpacity(clamp(0.01, 1, newOpacity))
+-        
+-        newFlow = view.paintingFlow() + calculate_mutation(flowMutMax, nFlowMut)
+-        view.setPaintingFlow(clamp(0.01, 1, newFlow))
+-        
+-        #Color mutations...
+-        managedColorFG = view.foregroundColor()
+-        canvasColorFG = managedColorFG.colorForCanvas(view.canvas())
+-
+-        mutatedNormalizedHue = canvasColorFG.hueF() + calculate_mutation(hueMutMax, nHueMut)
+-        mutatedNormalizedSaturation = clamp(0.01, 1, canvasColorFG.saturationF() + calculate_mutation(saturationMutMax, nSaturationMut))
+-        mutatedNormalizedValue = clamp(0, 1, canvasColorFG.valueF() + calculate_mutation(valueMutMax, nValueMut))
+-
+-        canvasColorFG.setHsvF(mutatedNormalizedHue, mutatedNormalizedSaturation, mutatedNormalizedValue)
+-        view.setForeGroundColor(ManagedColor.fromQColor(canvasColorFG))
 +        docker = window.qwindow().findChild(MutatorDocker, "brushVariantsDocker")
 +        if docker is None:
 +            return
++        change_color = nHueMut or nSaturationMut or nValueMut
++        if not (nSizeMut or nRotationMut or nOpacityMut or nFlowMut or change_color):
++            view.showFloatingMessage(label("Raise a slider above 0%", "请将至少一个滑杆调到 0% 以上"), QIcon(), 1800, 2)
++            return
 +        if not docker.capture(view):
 +            return
+ 
+-        # Low-priority canvas-floating message...
+-        view.showFloatingMessage(i18n("Settings mutated!"), QIcon(), 1000, 2) 
++        if nSizeMut:
++            newSize = view.brushSize() + calculate_mutation(clamp(sizeMutMax()[0], sizeMutMax()[1], view.brushSize()) * sizeMutMax()[2], nSizeMut)
++            view.setBrushSize(clamp(1, 1000, newSize))
++        if nRotationMut:
++            newRotation = view.brushRotation() + calculate_mutation(rotationMutMax, nRotationMut)
++            view.setBrushRotation(newRotation)
++        if nOpacityMut:
++            newOpacity = view.paintingOpacity() + calculate_mutation(opacityMutMax, nOpacityMut)
++            view.setPaintingOpacity(clamp(0.01, 1, newOpacity))
++        if nFlowMut:
++            newFlow = view.paintingFlow() + calculate_mutation(flowMutMax, nFlowMut)
++            view.setPaintingFlow(clamp(0.01, 1, newFlow))
++        if change_color:
++            managedColorFG = view.foregroundColor()
++            canvasColorFG = managedColorFG.colorForCanvas(view.canvas())
 +
-         #Brush mutations...
-         newSize = view.brushSize() + calculate_mutation(clamp(sizeMutMax()[0], sizeMutMax()[1], view.brushSize()) * sizeMutMax()[2], nSizeMut)
-         view.setBrushSize(clamp(1, 1000, newSize))
-@@ -119,7 +129,14 @@ class Mutator(Extension):
-         mutatedNormalizedSaturation = clamp(0.01, 1, canvasColorFG.saturationF() + calculate_mutation(saturationMutMax, nSaturationMut))
-         mutatedNormalizedValue = clamp(0, 1, canvasColorFG.valueF() + calculate_mutation(valueMutMax, nValueMut))
++            mutatedNormalizedHue = canvasColorFG.hueF() + calculate_mutation(hueMutMax, nHueMut)
++            mutatedNormalizedSaturation = clamp(0.01, 1, canvasColorFG.saturationF() + calculate_mutation(saturationMutMax, nSaturationMut))
++            mutatedNormalizedValue = clamp(0, 1, canvasColorFG.valueF() + calculate_mutation(valueMutMax, nValueMut))
++
++            if canvasColorFG.hueF() < 0:
++                mutatedNormalizedSaturation = 0.0
++            elif not nSaturationMut:
++                mutatedNormalizedSaturation = canvasColorFG.saturationF()
++            canvasColorFG.setHsvF(mutatedNormalizedHue % 1.0, mutatedNormalizedSaturation,
++                                  mutatedNormalizedValue, canvasColorFG.alphaF())
++            view.setForeGroundColor(ManagedColor.fromQColor(canvasColorFG))
++
++        view.showFloatingMessage(label("Brush varied · Restore original to reset",
++                                       "已生成变体，可点「恢复原参数」还原"), QIcon(), 1500, 2)
  
--        canvasColorFG.setHsvF(mutatedNormalizedHue, mutatedNormalizedSaturation, mutatedNormalizedValue)
-+        if not (nHueMut or nSaturationMut or nValueMut):
-+            return
-+        if canvasColorFG.hueF() < 0:
-+            mutatedNormalizedSaturation = 0.0
-+        elif not nSaturationMut:
-+            mutatedNormalizedSaturation = canvasColorFG.saturationF()
-+        canvasColorFG.setHsvF(mutatedNormalizedHue % 1.0, mutatedNormalizedSaturation,
-+                              mutatedNormalizedValue, canvasColorFG.alphaF())
-         view.setForeGroundColor(ManagedColor.fromQColor(canvasColorFG))
  
-         # Low-priority canvas-floating message...
-@@ -153,7 +170,8 @@ class MutatorDocker(DockWidget):
+ def calculate_mutation(mutationMax, nScale):
+@@ -153,7 +171,8 @@ class MutatorDocker(DockWidget):
      def __init__(self):
          super().__init__()
          
@@ -70,23 +113,27 @@ index 79e9fa6..959466c 100644
          
          # Create body, set widget and setup layout...
          body = QWidget(self)
-@@ -233,10 +251,14 @@ class MutatorDocker(DockWidget):
+@@ -233,10 +252,17 @@ class MutatorDocker(DockWidget):
          body.layout().addStretch()
  
          # Create mutate button...
 -        mutateButton = QPushButton(i18n("Mutate"))
+-        mutateButton.setToolTip(i18n("Invokes the \"Mutate\" action, which randomly mutates various global brush and color settings based on the mutation settings configured above."))
 +        mutateButton = QPushButton(label("Vary brush", "生成变体"))
-         mutateButton.setToolTip(i18n("Invokes the \"Mutate\" action, which randomly mutates various global brush and color settings based on the mutation settings configured above."))
++        mutateButton.setToolTip(label("Set a slider to 0% to keep that setting. Try several strokes with the same preset.",
++                                      "滑杆设为 0% 可保留该参数。用同一预设试画几笔。"))
          mutateButton.clicked.connect(self.trigger_mutate)
          body.layout().addWidget(mutateButton)
 +        self.restore_button = QPushButton(label("Restore original", "恢复原参数"))
++        self.restore_button.setToolTip(label("Restore settings from before the first variation. Strokes stay on the canvas.",
++                                             "恢复第一次生成变体前的参数，保留画布上的笔迹。"))
 +        self.restore_button.setEnabled(False)
 +        self.restore_button.clicked.connect(self.restore)
 +        body.layout().addWidget(self.restore_button)
      
           
      # Slider event handlers...
-@@ -277,13 +299,45 @@ class MutatorDocker(DockWidget):
+@@ -277,13 +303,47 @@ class MutatorDocker(DockWidget):
  
  
      def trigger_mutate(self):
@@ -120,7 +167,9 @@ index 79e9fa6..959466c 100644
 +            view.setPaintingFlow(flow)
 +            view.setForeGroundColor(color)
 +        else:
-+            view.showFloatingMessage(label("Brush has changed", "笔刷已切换"), QIcon(), 1200, 2)
++            view.showFloatingMessage(label("Switch back to {} to restore", "请切回「{}」再恢复").format(preset[1]), QIcon(), 2200, 2)
++            return
++        view.showFloatingMessage(label("Original settings restored", "已恢复原参数"), QIcon(), 1200, 2)
 +        self.canvasChanged(None)
  
  
