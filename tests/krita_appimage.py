@@ -20,7 +20,7 @@ DIGEST = "e269c691f1968878f647d8e5f9a9289953a33a7652cc8b972c81867582618cbb"
 # This driver is created only in the throwaway profile. It exercises the real
 # bridge QAction, clicks its Qt buttons and closes the empty window normally.
 DRIVER = """
-import os, sys
+import json, os, sys
 from pathlib import Path
 from krita import Krita
 from PyQt6.QtCore import QTimer
@@ -58,9 +58,10 @@ def tick():
         if action is None:
             return
         started = True
+        plugin = base/"data/krita/pykrita/ink/__init__.py"
         versions = [str(m.version) for n,m in list(sys.modules.items())
-                    if n.split(".")[-1] == "ink" and hasattr(m,"version")]
-        (base/"seen").write_text(app.version()+" "+",".join(versions))
+                    if n.split(".")[-1] == "ink" and getattr(m, "__file__", None) == str(plugin)]
+        (base/"seen").write_text(json.dumps([app.version(), versions]))
         QTimer.singleShot(0, action.trigger)
 
 timer.timeout.connect(tick)
@@ -93,10 +94,13 @@ def step(base, command, op, version):
                     if category in log:
                         print("Startup diagnostic:", category.decode(), flush=True)
                 print("Driver loaded:", (base/"driver").exists(), flush=True)
-            if seen:
-                print("Version matched:", seen == "6.0.5 "+version, "host:", seen.startswith("6.0.5 "), flush=True)
-            assert seen == "6.0.5 "+version and ticket.exists()
+            assert seen and ticket.exists()
             proof = json.loads(ticket.read_bytes())
+            host_version, versions = json.loads(seen)
+            # Official builds may include a build suffix after the version.
+            assert host_version == proof["version"] and re.fullmatch(r"6\.0\.5(?: .*)?", host_version)
+            print("Expected loaded versions:", version or "none", "count:", len(versions), flush=True)
+            assert versions == ([version] if version else [])
             assert proof["exclusive"] and proof["qt"] == 6 and 0 <= time.time()-proof["created"] < 180
             assert Path(proof["rc"]) == rc and Path(proof["root"]) == root
             print("PASS Krita 6.0.5, live PyQt6, bridge approval, loaded synthetic version", version or "none", flush=True)
