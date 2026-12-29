@@ -310,7 +310,12 @@ class Shelf(unittest.TestCase):
                 self.parent = parent
         fake.Extension = Extension
         with patch.dict(sys.modules, {"krita": fake, "PyQt6.QtWidgets": MagicMock()}):
-            trial = runpy.run_path("trial/shelf_trial/__init__.py")["trial"]
+            with patch.dict(sys.modules, {"sqlite3": None}):
+                bridge = runpy.run_path("trial/shelf_trial/__init__.py")
+                self.assertTrue(callable(bridge["confirm_host"]))
+                trial = bridge["trial"]
+                with self.assertRaisesRegex(ValueError, "SQLite"):
+                    trial(None, {})
         app, preset = MagicMock(), MagicMock()
         app.resources.return_value = {"Pen": preset}
         preset.filename.return_value = "pen.kpp"

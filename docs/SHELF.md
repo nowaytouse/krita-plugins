@@ -6,7 +6,7 @@ Maintained plugins require Krita 6 with PyQt6. Check the version in Krita and co
 
 ## Allow one plugin change on Windows or Linux
 
-Start read-only. Use a trusted build of Shelf and its matching **Shelf-Trial.zip**. The bridge is optional for browsing. This preview targets the standard Windows installation under Program Files, native Linux at `/usr/bin/krita` or `/usr/local/bin/krita`, and regular Linux AppImages with default XDG locations. Flatpak, Store, portable builds, custom paths and shared profiles are outside this workflow.
+Start read-only. Use a trusted build of Shelf and its matching **Shelf-Trial.zip**. The bridge is optional for browsing. If embedded Python lacks SQLite (including the official 6.0.5 Linux AppImage), brush trials stay disabled. Plugin confirmation works independently. This preview targets the standard Windows installation under Program Files, native Linux at `/usr/bin/krita` or `/usr/local/bin/krita`, and regular Linux AppImages with default XDG locations. Flatpak, Store, portable builds, custom paths and shared profiles are outside this workflow.
 
 1. Check **Help → About Krita** and **Open Resource Folder**. Stop if another Krita installation uses the same profile or you are unsure. Import the ZIP via **Tools → Scripts → Import Python Plugin from File**, enable **Shelf Trial** in Python Plugin Manager and restart Krita.
 2. Run **Tools → Scripts → Shelf · Allow / revoke one change**. Compare the displayed executable, resources and settings with your installation. Confirm only for an exclusive Krita 6 profile. Run the action again to revoke or clear an old request.

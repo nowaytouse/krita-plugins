@@ -94,7 +94,7 @@ def step(base, command, op, version):
                         print("Startup diagnostic:", category.decode(), flush=True)
                 print("Driver loaded:", (base/"driver").exists(), flush=True)
             if seen:
-                print("Version matched:", seen == "6.0.5 "+version, flush=True)
+                print("Version matched:", seen == "6.0.5 "+version, "host:", seen.startswith("6.0.5 "), flush=True)
             assert seen == "6.0.5 "+version and ticket.exists()
             proof = json.loads(ticket.read_bytes())
             assert proof["exclusive"] and proof["qt"] == 6 and 0 <= time.time()-proof["created"] < 180
@@ -102,6 +102,10 @@ def step(base, command, op, version):
             print("PASS Krita 6.0.5, live PyQt6, bridge approval, loaded synthetic version", version or "none", flush=True)
             if op is None:
                 return
+            observed = update.__globals__["host"]
+            print("Single host:", observed["processes"]() == {proof["pid"]},
+                  "mount:", Path(proof["mount"]).name.startswith(".mount_"), flush=True)
+            observed["observe"](root, rc, update.__globals__["manage"])
             metadata, files = release(2 if op == "update" else 1)
 
             def api(endpoint, accept="", output=None):

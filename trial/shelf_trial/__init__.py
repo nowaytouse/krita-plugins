@@ -1,7 +1,6 @@
 """Trial and host confirmation run only on explicit user requests."""
 from pathlib import Path
 import json
-import sqlite3
 from contextlib import closing
 
 from krita import Krita, Extension
@@ -9,6 +8,19 @@ from PyQt6.QtWidgets import QMessageBox
 
 
 def trial(app, selection):
+    # Some official AppImages ship sqlite3 without the _sqlite3 extension.
+    # Never skip the preset identity check or block unrelated host consent.
+    try:
+        import sqlite3
+    except ImportError as error:
+        raise ValueError("当前 Krita 缺少 SQLite 支持，无法安全核验试画笔刷。") from error
+    try:
+        verified_trial(app, selection, sqlite3)
+    except sqlite3.Error as error:
+        raise ValueError("无法核验笔刷数据库，请在 Krita 检查资源。") from error
+
+
+def verified_trial(app, selection, sqlite3):
     window = app.activeWindow()
     preset = app.resources("preset").get(selection["name"])
     if not window or not preset or preset.filename() != selection["filename"]:
@@ -127,7 +139,7 @@ class ShelfTrial(Extension):
             if path.is_symlink() or path.stat().st_size > 16384:
                 raise ValueError("无效的试画请求。")
             trial(app, json.loads(path.read_bytes()))
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as exc:
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
             QMessageBox.warning(None, "Krita Shelf", f"请先在 Shelf 选择笔刷并点击试画。\n{exc}")
 
 
