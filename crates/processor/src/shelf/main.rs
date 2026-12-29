@@ -10,8 +10,16 @@ fn main() {
     ui::launch();
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(target_os = "linux")]
+mod linux;
+
+#[cfg(target_os = "linux")]
+fn main() -> anyhow::Result<()> {
+    linux::launch()
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn main() {
-    eprintln!("Krita Shelf requires macOS or Windows");
+    eprintln!("Krita Shelf requires Linux, macOS or Windows");
     std::process::exit(1);
 }

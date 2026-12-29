@@ -315,9 +315,9 @@ fn build(specs: &Catalog, out: &Path, extras: &[&str]) -> Result<()> {
     Ok(())
 }
 
-// The Windows package can be invoked directly, without Shelf setting its cwd.
+// The desktop package can be invoked directly, without Shelf setting its cwd.
 // A broken installation must not pick up a different updater from the caller.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn bundled_root(exe: &Path) -> Result<Option<std::path::PathBuf>> {
     let resources = exe.with_file_name("Resources");
     let packaged = exe
@@ -374,13 +374,13 @@ fn main() -> Result<()> {
                 | "export"
                 | "import"
         );
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     let bundle = if maintenance {
         bundled_root(&env::current_exe()?)?
     } else {
         None
     };
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let bundle: Option<std::path::PathBuf> = None;
     let root = bundle.as_deref().unwrap_or(Path::new("."));
     let mut catalog: Catalog =

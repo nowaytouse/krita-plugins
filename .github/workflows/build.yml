@@ -15,6 +15,40 @@ permissions:
   contents: read
 
 jobs:
+  linux-shelf:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Linux build and virtual display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev \
+            libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libvulkan1 mesa-vulkan-drivers libclang-dev libssl-dev libdbus-1-dev \
+            xvfb xauth xdotool dbus-x11 fonts-dejavu-core
+      - run: cargo clippy --locked --features store --all-targets -- -D warnings
+      - run: cargo test --locked --features store --bin krita-shelf
+      - run: python3 -I -B scripts/stage-linux.py
+      - name: Check packaged CLI and refresh the native window on a virtual X11 display
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          unset WAYLAND_DISPLAY
+          dbus-run-session -- xvfb-run -a python3 -I -B tests/linux_shelf.py --x11
+          sha256sum target/Krita-Shelf-Linux.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Krita-Shelf-Linux
+          path: target/Krita-Shelf-Linux.tar.gz
+          if-no-files-found: error
+          retention-days: 7
   shelf:
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     strategy:
