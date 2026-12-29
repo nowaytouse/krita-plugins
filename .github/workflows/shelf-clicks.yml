@@ -1,0 +1,52 @@
+name: Isolated Shelf GUI check
+on:
+  push:
+    branches: [qa/shelf-gui-b2f179a6]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  clicks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify original package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52478031587 -n Krita-Shelf-Linux -D target
+          echo "992a27552fa35c05a88cb49233d7f3ad87cd82178ab96c10bb0c841d3ace35fb  target/Krita-Shelf-Linux.tar.gz" | sha256sum -c -
+      - name: Replay the desktop flow
+        run: |
+          set -eu
+          mkdir -p shots
+          base=$(mktemp -d)
+          pushd "$base"
+          mkdir -p index/partial
+          echo "Dir::State::lists \"$base/index\";" > config
+          export APT_CONFIG=$base/config
+          apt-get update -qq
+          apt-get download xdotool libxdo3 libxkbcommon-x11-0 libxcb-xkb1 libxtst6 libvulkan1 mesa-vulkan-drivers libegl1 libopengl0 libfuse2t64 libx11-xcb1 libglx0
+          for f in *.deb; do dpkg-deb -x "$f" runtime; done
+          export PATH=$base/runtime/usr/bin:$PATH
+          export LD_LIBRARY_PATH=$base/runtime/usr/lib/x86_64-linux-gnu
+          if [ -f "$LD_LIBRARY_PATH/libvulkan_lvp.so" ]; then
+            sed "s|/usr/lib/x86_64-linux-gnu/|$LD_LIBRARY_PATH/|g" "$base"/runtime/usr/share/vulkan/icd.d/lvp*json > lvp.json
+            export VK_DRIVER_FILES=$base/lvp.json
+            ldd "$LD_LIBRARY_PATH/libvulkan_lvp.so" | grep 'not found' || true
+          fi
+          command -v xvfb-run
+          command -v xdotool
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          popd
+          unset WAYLAND_DISPLAY
+          dbus-run-session -- xvfb-run -a python3 -I -B tests/krita_appimage.py
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-window
+          path: shots/*.png
+          retention-days: 2

@@ -58,9 +58,9 @@ def tick():
         if action is None:
             return
         started = True
-        plugin = base/"data/krita/pykrita/ink/__init__.py"
+        plugin = base/"data/krita/pykrita/a_ink/__init__.py"
         versions = [str(m.version) for n,m in list(sys.modules.items())
-                    if n.split(".")[-1] == "ink" and getattr(m, "__file__", None) == str(plugin)]
+                    if n.split(".")[-1] == "a_ink" and getattr(m, "__file__", None) == str(plugin)]
         (base/"seen").write_text(json.dumps([app.version(), versions]))
         QTimer.singleShot(0, action.trigger)
 
@@ -106,31 +106,15 @@ def step(base, command, op, version):
             print("PASS Krita 6.0.5, live PyQt6, bridge approval, loaded synthetic version", version or "none", flush=True)
             if op is None:
                 return
-            observed = update.__globals__["host"]
-            print("Single host:", observed["processes"]() == {proof["pid"]},
-                  "mount:", Path(proof["mount"]).name.startswith(".mount_"), flush=True)
-            observed["observe"](root, rc, update.__globals__["manage"])
             metadata, files = release(2 if op == "update" else 1)
-
-            def api(endpoint, accept="", output=None):
-                if endpoint.endswith("/latest"):
-                    return json.dumps(metadata)
-                output.write(files[int(endpoint.rsplit("/", 1)[1])])
-
-            def request_exit(message, *args, **kwargs):
-                if str(message).startswith("Close Krita normally"):
-                    (base/"close").touch()
-                    assert proc.wait(timeout=45) == 0
-
-            # Keep real process, lock, identity and transaction checks. Only
-            # the release is synthetic. Do not distribute or fetch third-party code.
-            with patch.dict(update.__globals__, api=api), patch("builtins.print", side_effect=request_exit):
-                update(root, ["ink"], single=True, install=op == "install", rc=rc,
-                       action=None if op in ("install", "update") else op)
+            (base/"meta").write_text(json.dumps(metadata))
+            for i,data in enumerate(files):
+                (base/str(i)).write_bytes(data)
+            clicks["transact"](wid,op,base,proc)
             assert not ticket.exists()
-            enabled = update.__globals__["manage"]["flags"](rc.read_bytes())[0].get("ink", False)
+            enabled = update.__globals__["manage"]["flags"](rc.read_bytes())[0].get("a_ink", False)
             assert enabled == (op in ("enable", "update"))
-            assert (root/"pykrita/ink/__init__.py").exists() == (op != "uninstall")
+            assert (root/"pykrita/a_ink/__init__.py").exists() == (op != "uninstall")
             print("PASS", op, "enabled", enabled, flush=True)
         finally:
             (base/"close").touch()
@@ -153,16 +137,6 @@ def run(base):
     # The official image relies on the host GL dispatch libraries. The
     # minimal runner may omit them. Unpack signed-repository packages in
     # this temporary directory only, never install them or run maintainer scripts.
-    cache = subprocess.check_output(["ldconfig", "-p"], text=True)
-    deps = {"libOpenGL.so.0": "libopengl0", "libEGL.so.1": "libegl1", "libGLX.so.0": "libglx0",
-            "libX11-xcb.so.1": "libx11-xcb1", "libfuse.so.2": "libfuse2t64"}
-    missing = [pkg for lib, pkg in deps.items() if lib not in cache]
-    if missing:
-        print("Runner libraries absent:", missing, flush=True)
-        subprocess.run(["apt-get", "download", *missing], check=True)
-        for deb in base.glob("*.deb"):
-            subprocess.run(["dpkg-deb", "-x", deb, "runtime"], check=True)
-        os.environ["LD_LIBRARY_PATH"] = str(base/"runtime/usr/lib/x86_64-linux-gnu")
     resources = base/"data/krita"
     folder = resources/"pykrita"
     folder.mkdir(parents=True)
@@ -177,11 +151,37 @@ def run(base):
     (folder/"shelftest.desktop").write_text("[Desktop Entry]\nType=Service\nServiceTypes=Krita/PythonPlugin\n"
                                            "X-KDE-Library=shelftest\nX-Python-2-Compatible=false\nName=Shelf Test\n")
     (base/"nonce").write_text(os.environ["SHELF_TEST_ID"])
-    (base/"plugins.json").write_text(json.dumps({"ink": {"repo": "artist/ink", "upstream": "abc"}}))
-    if not os.access("/dev/fuse", os.R_OK | os.W_OK):
-        print("No FUSE. Extracted host only, no write claim.", flush=True)
-        step(base, base/"squashfs-root/AppRun", None, "")
-        return
+    assert os.access("/dev/fuse", os.R_OK | os.W_OK)
+    global wid
+    folder = base/"Krita Shelf"
+    catalog = folder/"Resources/plugins.json"
+    items = json.loads(catalog.read_bytes())
+    items["a_ink"] = dict(repo="synthetic/ink", branch="main", upstream="0"*40, patch=False)
+    catalog.write_text(json.dumps(items))
+    # Replace only the public release source in the ephemeral profile.
+    path = folder/"Resources/crates/processor/src/update.py"
+    source = path.read_text()
+    a,b = source.index("def api("), source.index("def fetch_file(")
+    path.write_text(source[:a]+"""def api(endpoint, accept="", output=None):
+    root = Path.home()
+    if endpoint.endswith("/latest"):
+        return (root/"meta").read_bytes()
+    asset = endpoint.rsplit("/",1)[1]
+    assert asset in ("0","1")
+    output.write((root/asset).read_bytes())
+
+
+"""+source[b:])
+    gui = subprocess.Popen([folder/"krita-shelf"])
+    try:
+        wid = clicks["begin"]()
+        actions(base,image)
+    finally:
+        gui.terminate()
+        gui.wait(timeout=10)
+
+
+def actions(base,image):
     for op, version in [("install", ""), ("enable", ""), ("update", "1"), ("uninstall", "2"),
                         ("restore", ""), (None, "")]:
         step(base, image, op, version)
@@ -190,13 +190,14 @@ def run(base):
 if __name__ == "__main__":
     if os.getenv("GITHUB_ACTIONS") != "true" or not sys.flags.isolated or not __debug__:
         sys.exit("Requires isolated CI with assertions")
+    clicks = runpy.run_path("tests/shelf_clicks.py")
     release = runpy.run_path("tests/synthetic_release.py")["release"]
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         with tarfile.open("target/Krita-Shelf-Linux.tar.gz") as archive:
             archive.extractall(base, filter="data")
         update = runpy.run_path(str(base/"Krita Shelf/Resources/crates/processor/src/update.py"))["update"]
-        env = {k: os.environ[k] for k in ("PATH", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+        env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
                                           "XDG_RUNTIME_DIR", "LANG") if k in os.environ}
         env.update(HOME=tmp, XDG_DATA_HOME=str(base/"data"), XDG_CONFIG_HOME=str(base/"config"),
                    XDG_CACHE_HOME=str(base/"cache"), XDG_STATE_HOME=str(base/"state"), TMPDIR=tmp,
