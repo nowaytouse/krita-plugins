@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -85,11 +86,15 @@ def step(base, command, op, version):
                   "unexpected dialog:", (base/"unexpected").exists(), "exit:", proc.poll(), flush=True)
             if not seen or not ticket.exists():
                 log = (base/"output").read_bytes().lower()
+                libraries = re.findall(rb"[a-z0-9_+.-]+[.]so(?:[.]\d+)*: cannot open shared object", log)
+                print("Missing libraries:", sorted(set(libraries)), flush=True)
                 for category in (b"fuse", b"not found", b"cannot load", b"traceback", b"shelf_trial", b"shelftest",
                                  b"qpa.", b"could not", b"pykrita", b"missing", b"error", b"no module"):
                     if category in log:
                         print("Startup diagnostic:", category.decode(), flush=True)
                 print("Driver loaded:", (base/"driver").exists(), flush=True)
+            if seen:
+                print("Version matched:", seen == "6.0.5 "+version, flush=True)
             assert seen == "6.0.5 "+version and ticket.exists()
             proof = json.loads(ticket.read_bytes())
             assert proof["exclusive"] and proof["qt"] == 6 and 0 <= time.time()-proof["created"] < 180
@@ -137,6 +142,19 @@ def run(base):
         assert hashlib.file_digest(stream, "sha256").hexdigest() == DIGEST
     image.chmod(0o700)
     subprocess.run([image, "--appimage-extract"], check=True, stdout=subprocess.DEVNULL)
+    # The official image relies on the host GL dispatch libraries. The
+    # minimal runner may omit them. Unpack signed-repository packages in
+    # this temporary directory only, never install them or run maintainer scripts.
+    cache = subprocess.check_output(["ldconfig", "-p"], text=True)
+    deps = {"libOpenGL.so.0": "libopengl0", "libEGL.so.1": "libegl1", "libGLX.so.0": "libglx0",
+            "libX11-xcb.so.1": "libx11-xcb1", "libfuse.so.2": "libfuse2t64"}
+    missing = [pkg for lib, pkg in deps.items() if lib not in cache]
+    if missing:
+        print("Runner libraries absent:", missing, flush=True)
+        subprocess.run(["apt-get", "download", *missing], check=True)
+        for deb in base.glob("*.deb"):
+            subprocess.run(["dpkg-deb", "-x", deb, "runtime"], check=True)
+        os.environ["LD_LIBRARY_PATH"] = str(base/"runtime/usr/lib/x86_64-linux-gnu")
     resources = base/"data/krita"
     folder = resources/"pykrita"
     folder.mkdir(parents=True)
