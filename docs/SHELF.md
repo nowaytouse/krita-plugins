@@ -1,10 +1,12 @@
 # Krita Shelf
 
-Independent desktop client for macOS and Windows. The Rust + GPUI client calls the same local processor as the CLI. The Windows Topgrade step is a separate native implementation that shares receipt data. Run one maintenance tool at a time.
+Independent desktop client for Linux, Windows and macOS. The Rust + GPUI client calls the same local processor as the CLI. The Windows Topgrade step is a separate native implementation that shares receipt data. Run one maintenance tool at a time.
 
 Maintained plugins require Krita 6 with PyQt6. Check the version in Krita and confirm that Python Plugin Manager is available. Verify the active resource folder in Krita before making changes, especially when multiple builds share settings. System Python runs Shelf helpers and cannot confirm Krita plugin support.
 
-On Linux, run `cargo plugins diagnose` in the checkout for a read-only report on native XDG and Flatpak candidates. It does not select a host, infer AppImage portable paths, load plugins or enable writes. No Linux desktop build is offered yet.
+**Linux** opens a read-only comparison of native XDG and Flatpak candidates. Click **Refresh** to rescan. The count refers to plugin descriptors, not loaded plugins. Without a display run `./krita-plugins diagnose` in the extracted directory or `cargo plugins diagnose` in a checkout. Portable AppImage locations are not inferred.
+
+**Windows** currently supports browsing, inventory and diagnostics only. Shelf cannot yet prove which Krita installation owns a profile, whether it embeds PyQt6 or whether another installation shares it. A version marker does not unlock writes. This applies to ordinary, portable and Store builds. The management operations below remain available on macOS.
 
 ## Build and launch
 
@@ -12,8 +14,11 @@ Use Rust nightly and Python 3.11 or newer. Shelf uses public GitHub downloads wi
 
 | Platform | Build | Launch |
 | --- | --- | --- |
+| Linux | `python3 -I -B scripts/stage-linux.py` | Extract `target/Krita-Shelf-Linux.tar.gz` and run `./krita-shelf` inside `Krita Shelf` |
 | macOS | `sh scripts/build-shelf.sh` | `target/Krita Shelf.app` |
 | Windows, PowerShell 7 | `./scripts/build-shelf.ps1` | `target/Krita Shelf/krita-shelf.exe` |
+
+For Linux, the [hosted build](../.github/workflows/build.yml) lists Ubuntu build dependencies. Both X11 and Wayland are compiled. Keep both executables and Resources together, with Python 3.11+ on PATH. The desktop needs a graphical session and compatible graphics drivers.
 
 On Windows the build also produces `target/Krita-Shelf-Windows.zip` and prints its SHA-256. Extract the entire folder before launching `krita-shelf.exe`. The archive contains the two executables, their resources and the optional trial plugin. It does not include Python or GitHub CLI. This is a local build, not a v0.2.0 release asset.
 

@@ -34,6 +34,7 @@ fn prefs() -> Result<std::path::PathBuf> {
     Ok(dir)
 }
 fn save(name: &str, value: &impl serde::Serialize) -> Result<()> {
+    ensure!(!cfg!(windows), "只读：未确认 Windows 宿主及资源目录归属");
     let dir = prefs()?;
     fs::create_dir_all(&dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;

@@ -16,6 +16,8 @@ pub struct Library {
     pub notes: String,
     #[serde(default)]
     pub hint: String,
+    #[serde(default)]
+    pub write_blocker: String,
     pub running: bool,
     pub repair: bool,
 }
@@ -307,7 +309,9 @@ impl Job {
         }
         if matches!(self, Self::Read | Self::Check) {
             let lib: Library = serde_json::from_slice(&out.stdout)?;
-            let log = if *self == Self::Read {
+            let log = if *self == Self::Read && !lib.write_blocker.is_empty() {
+                "只读浏览。尚未确认 Krita 6、内置 PyQt6 及资源目录是否由单个宿主独占。".into()
+            } else if *self == Self::Read {
                 "已读取本地资源。点击「检查更新」对比维护版和笔刷清单。".into()
             } else {
                 let updates: Vec<_> = lib

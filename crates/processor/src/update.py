@@ -457,7 +457,19 @@ def prepare_brushes(root, receipt, work):
     return [(p, root / name) for name, p in replacements.items()], before
 
 
+def write_blocker():
+    # A resource marker, a matching directory or a system Python installation
+    # cannot bind this profile to a single running Krita 6/PyQt6 host.
+    if WIN:
+        return "Windows read-only: Krita 6, embedded PyQt6 and exclusive profile ownership are unverified"
+    if sys.platform != "darwin":
+        return "Read-only: this platform has no verified maintenance target"
+    return ""
+
+
 def update(root, modules, *, single=False, install=False, action=None, rc=None):
+    reason = write_blocker()
+    require(not reason, reason)
     require(root.is_dir() and plain(root) and plain(root/"pykrita"),
             "Expected a local Krita resource directory")
     state = root.parent / "krita-plugin-maintenance"
@@ -672,7 +684,8 @@ def inventory(root, modules, online, rc=None):
         else:
             require(not any(flags.get(k) for k in index), "Plugin enabled during repair")
             hint = "用户目录中的 Python 插件已关闭，请先验证基线"
-    return dict(rows=rows, release=tag, notes=notes, running=running(), repair=bool(hint), hint=hint)
+    return dict(rows=rows, release=tag, notes=notes, running=running(), repair=bool(hint), hint=hint,
+                write_blocker=write_blocker())
 
 
 if __name__ == "__main__":
@@ -708,6 +721,8 @@ if __name__ == "__main__":
     if mode in ("--inventory", "--online"):
         print(json.dumps(inventory(root, args, mode == "--online", rc)))
     elif mode == "--diagnose":
+        if write_blocker():
+            print(write_blocker())
         manage["diagnostics"](root)
         if (root/bundles["POOL"]).exists():
             bundles["verify_library"](root)

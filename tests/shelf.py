@@ -13,12 +13,13 @@ update = runpy.run_path("crates/processor/src/update.py")["update"]
 scope = update.__globals__
 manage = scope["manage"]
 running = scope["running"]
+write_blocker = scope["write_blocker"]
 name = "timer_watch"
 
 
 class Shelf(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(scope, running=lambda: False))
+        self.enterContext(patch.dict(scope, running=lambda: False, write_blocker=lambda: ""))
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = dict(os.environ, HOME=str(self.home), APPDATA=str(self.home),
                         LOCALAPPDATA=str(self.home), XDG_DATA_HOME=str(self.home/"data"),
@@ -114,6 +115,20 @@ class Shelf(unittest.TestCase):
                 self.act("repair")
             self.assertEqual(self.rc.read_bytes(), self.body)
             self.assertFalse((self.state/"repair.json").exists())
+
+    def test_windows_unknown_or_shared_target_is_read_only(self):
+        with patch.dict(scope, WIN=True, write_blocker=write_blocker):
+            for marker in (None, "6.0", "5.3"):
+                if marker:
+                    (self.root/("krita-"+marker)).touch()
+                self.rc.write_bytes(b"[python]\nenable_timer_watch=false\n")
+                report = scope["inventory"](self.root, [name], False, self.rc)
+                self.assertIn("Windows read-only", report["write_blocker"])
+                for action in ("enable", "disable", "repair", "restore", "import", None):
+                    with self.assertRaisesRegex(ValueError, "Windows read-only"):
+                        update(self.root, [name], rc=self.rc, action=action, install=action is None)
+                self.assertFalse((self.state/"update.lock").exists())
+                self.assertEqual(self.rc.read_bytes(), b"[python]\nenable_timer_watch=false\n")
 
     def test_windows_console_process(self):
         with patch.dict(scope, WIN=True), patch.dict(os.environ, SystemRoot=str(self.home)), \
@@ -385,7 +400,19 @@ class Shelf(unittest.TestCase):
         def enabled():
             return next(item["enabled"] for item in json.loads(invoke("inventory"))["rows"] if item["name"] == name)
         self.assertTrue(enabled())
-        if not json.loads(invoke("inventory"))["running"]:
+        if sys.platform == "win32":
+            self.rc.write_bytes(b"[python]\nenable_timer_watch=false\n")
+            for marker in (None, "6.0", "5.3"):
+                if marker:
+                    (self.root/("krita-"+marker)).touch()
+                self.assertFalse(enabled())
+                result = subprocess.run([exe.resolve(), "enable", name], env=self.env,
+                                        cwd=self.home, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"Windows read-only", result.stderr)
+                self.assertFalse(enabled())
+            self.assertFalse((self.state/"update.lock").exists())
+        elif not json.loads(invoke("inventory"))["running"]:
             invoke("disable",name)
             self.assertFalse(enabled())
             invoke("enable",name)

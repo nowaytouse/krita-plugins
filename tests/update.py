@@ -70,7 +70,7 @@ def rejected():
     raise AssertionError("Unexpected success")
 
 
-with tempfile.TemporaryDirectory() as td, patch.dict(scope, api=api, running=lambda: False):
+with tempfile.TemporaryDirectory() as td, patch.dict(scope, api=api, running=lambda: False, write_blocker=lambda: ""):
     old_cwd = Path.cwd()
     os.chdir(td)
     try:

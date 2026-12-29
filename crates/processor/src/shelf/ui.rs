@@ -173,7 +173,10 @@ impl Shelf {
     ) -> Stateful<Div> {
         let btn = button(id, job.title(), primary);
         if self.busy.is_some()
-            || (job.writes() && (self.library.rows.is_empty() || self.library.running))
+            || (job.writes()
+                && (self.library.rows.is_empty()
+                    || self.library.running
+                    || !self.library.write_blocker.is_empty()))
             || (self.library.repair
                 && job.writes()
                 && !matches!(job, Job::Resume | Job::Passed | Job::Reproduced))
@@ -393,7 +396,9 @@ impl Render for Shelf {
                             .font_weight(FontWeight::BOLD)
                             .child("Krita Shelf"),
                     )
-                    .child(muted(if lib.repair {
+                    .child(muted(if !lib.write_blocker.is_empty() {
+                        "只读 · 宿主与资源目录未验证"
+                    } else if lib.repair {
                         "修复模式 · 退出 Krita 后恢复"
                     } else if lib.running {
                         "Krita 运行中，请退出后写入"
