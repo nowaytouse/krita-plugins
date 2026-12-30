@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=shelf_trial
+X-Python-2-Compatible=false
+Name=Shelf Trial
+Comment=Try the selected Shelf preset in a new document

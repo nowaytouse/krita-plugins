@@ -1,3 +1,4 @@
 * text=auto eol=lf
 patches/*.patch -text -whitespace
+upstream/*.patch -text -whitespace
 *.vault binary

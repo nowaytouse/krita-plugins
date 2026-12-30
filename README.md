@@ -1,8 +1,14 @@
 # Krita Plugins
 
+**[Krita Shelf](docs/SHELF.md)** can manage one plugin at a time on confirmed Windows and Linux Krita 6 profiles. Start in read-only mode and use Shelf Trial inside Krita to grant one change. macOS retains its existing management tools.
+
 [中文](README.zh-CN.md) · [Downloads](https://github.com/nowaytouse/krita-plugins/releases/latest) · [Optional Krita profile](docs/PROFILE.md) · [Tracked revisions](plugins.json) · [Changes](CHANGELOG.md)
 
 This community collection tracks Krita plugins and builds maintained Krita 6 variants alongside upstream code. Each release includes Python sources, licenses, source identities and SHA-256 checksums.
+
+**30-second brush demo after [installation](#install)** · [Brush Variants for Krita 6](https://github.com/nowaytouse/krita-plugins/releases/latest/download/brush_variants-fork.zip) works without Shelf.
+
+On a blank canvas, open **Settings → Dockers → Brush Variants**. Pick a flat brush and paint a stroke. Click **Vary brush** twice, painting after each click. Choose **Restore original** and paint again. Compare the first and last strokes. The middle strokes stay on the canvas.
 
 | Plugin | Maintained for Krita 6 | Original source | Tracking policy |
 | --- | --- | --- | --- |
@@ -17,10 +23,10 @@ This community collection tracks Krita plugins and builds maintained Krita 6 var
 
 ## New plugin features
 
-Run `cargo plugins package` with Python 3.11+ and an authenticated GitHub CLI. Choose the corresponding `-fork.zip` in `target/dist`.
+To build from source, run `cargo plugins package` with Python 3.11+ and an authenticated GitHub CLI. Choose the corresponding `-fork.zip` in `target/dist`.
 
 * `shortcut_composer` adds pie menus and press/hold actions. Bind an unused key to **Temporary eraser** in keyboard shortcuts.
-* `brush_variants` adds a **Brush Variants** docker. Restore returns to the settings before the first variation on the same canvas and preset. Disable Krita's bundled Mutator to avoid duplicate panels.
+* `brush_variants` — In builds from main, vary A, vary B, then switch back to each and click **Restore original**. Each preset keeps its first settings until restored. At 16 presets, restore one to free a slot. Changing canvas clears all snapshots. In v0.2.0 restore A before varying B. Disable the bundled Mutator to avoid duplicate panels.
 * `comics_preview_docker` previews local KRA pages from a comicConfig.json project in reading order.
 * `ai_diffusion` starts disconnected. Automatic updates and Civitai queries default to off. Choose a backend explicitly before generating. Review its data policy before sending artwork.
 
@@ -32,15 +38,23 @@ In Krita open **Tools → Scripts → Import Python Plugin**, select the ZIP, re
 
 **Trust boundary.** Plugins run with your account's permissions. Blender Layer uses Python pickle between the client and server. Only use trusted peers on a trusted machine and keep the connection on loopback. Never expose its port to an untrusted network.
 
+## Update installed resources on Windows
+
+Topgrade freezes Krita updates by default, even for explicit steps. Preview first. To opt in, set `krita_updates = true` under `[misc]`. Shelf and Topgrade use separate locks. Run only one at a time.
+
+Use the [native Windows step in Topgrade](https://github.com/nowaytouse/topgrade/blob/main/components/topgrade/profiles/windows/README.md#krita-plugins-and-brushes). Preview with `topgrade --only windows_krita_resources --windows-profile-check-only`. Close Krita and run `topgrade --only windows_krita_resources -y` to register or update installed forks and brushes. Add `"windows_krita_resources"` to the existing `profile_steps` array under `[windows]` to include it in `topgrade -y`. The separate `windows_krita_next` step updates the application.
+
+The step uses the default library at `%APPDATA%\krita` and preserves local edits. First verification downloads the corresponding release packages. No checkout, Python installation or GitHub CLI login is required.
+
 ## Update installed resources on macOS
 
 Run `cargo plugins update` from this checkout with Python 3.11+ and authenticated GitHub CLI. To include it in `topgrade -y`, copy [98-krita.toml](topgrade.d/98-krita.toml) into `~/.config/topgrade.d/` and adjust the checkout path if needed. Only use a trusted checkout. Test with `topgrade -y --only custom_commands --custom-commands "Krita Plugins and Brushes"`.
 
 The first run recognizes installed copies matching the latest published fork. Later runs check installed file hashes, GitHub asset digests and SHA256SUMS. Only newer fork releases can replace recognized plugins. Unknown versions and edits stay local. Missing plugins stay uninstalled.
 
-For installed GitHub brushes, the local catalog selects sources and the reviewed main branch supplies new checksums. Automatic replacement requires the same name and repository and keeps all preset, brush and pattern paths. Manual sources and split packs are excluded. Close Krita before applying updates. Pending changes while open return a nonzero status. A failed replacement rolls back. After a hard interruption, inspect `pending-update` in the adjacent `krita-plugin-maintenance` directory before continuing.
+The updater checks installed bundles by exact name. Local pins select the download location and main supplies the verified checksums. Four bundled resources follow the installed /Applications/krita.app after signature verification. A replacement must preserve existing presets, tips, patterns and tags. New resources must not shadow installed assets. Close Krita before applying updates. Pending changes while open return a nonzero status. A failed replacement rolls back. After a hard interruption, inspect `pending-update` in the adjacent `krita-plugin-maintenance` directory before continuing.
 
-Registered development builds show `LOCAL FORK` until their first release. Missing previously released assets stop the update. The supplemental KDE Mutator and AI Diffusion checks track a source blob and a release asset respectively. A changed digest needs manual review before packaging.
+Registered development builds show `LOCAL FORK` until their first release. Missing previously released assets stop the update. The supplemental KDE Mutator and AI Diffusion checks track a source blob and a release asset respectively. A replacement under an existing release tag blocks promotion.
 
 ## Maintain
 
@@ -56,7 +70,15 @@ python3 tests/packages.py
 - `check` compares branch tips with the reviewed manifest. Drift and unreachable remotes both return nonzero with distinct messages.
 - `sync` fetches changed commits, applies the patches in disposable Git indexes and builds candidates under `target/candidates/<module>/<commit>/`. The proposed `plugins.json` appears only after a successful build of all changes. No plugin is enabled, executed or installed. Unchanged tips produce no proposal.
 - `package` builds the reviewed revisions in `target/dist/`. Append a module ID to any command to select one plugin. Single builds have a separate output folder. The cache is under `target/upstreams/`.
-- Each day GitHub Actions checks upstream, compiles the candidate Python sources without running them, uploads successful proposals for two days and opens or updates one review issue. Review source diffs, licenses and patches. Test on an isolated Krita profile before accepting a proposed manifest. A held `fork_base` requires an explicit compatibility decision. Push a reviewed `v*` tag to publish the checked release.
+- `discover` records Git tips and caches both sides of a change for the rolling job. Use `sync` for local candidate builds.
+
+### Automatic releases
+
+[Track plugin updates](../../actions/workflows/upstream.yml) runs daily at 02:27 UTC and on dispatch from main. It follows six Git branches, the KDE Mutator blob, the official AI Diffusion client, five GitHub brush sources and 18 public author downloads. It replays patches with a three-way merge, keeps UI Redesign on its Qt 6 fork base and checks releases for replacements. Manual or renamed brush packs require a source decision.
+
+Changes trigger processor and transaction tests, Python compilation, license and fork checks, a pinned Krita 6 ZIP importer and an isolated canvas callback test. These checks cannot prove interactive behavior or detect every unsafe upstream change. New upstream code is trusted after automated checks. Only enable plugins from sources you trust.
+
+A separate publisher advances main and a patch tag atomically, then compares all uploaded digests before publishing the draft. An interrupted upload retries the same tag while main still points at that automated commit. No changes means no release. A failed job updates one issue with a run link. Fix conflicts or failed checks on main and rerun the workflow. Success closes that issue. Local Topgrade continues to consume published forks only.
 
 The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream license and copyright notices. [Attribution and patch scope](THIRD_PARTY_NOTICES.md).
 
@@ -66,11 +88,17 @@ The Rust tools use [GPL-3.0-only](LICENSE). Each plugin retains its upstream lic
 
 - `cargo plugins brushes` validates the catalog offline.
 - `cargo plugins brushes "/path/to/krita"` checks regular top-level `.bundle` files offline by filename and SHA-256. Untracked files are counted without printing their names. A file may be installed but disabled.
-- `cargo plugins brushes --check` uses authenticated GitHub CLI to check the latest release tag and asset ID or the default branch commit. The daily workflow runs the same check. Changes and lookup errors return a nonzero status. A branch update can be documentation only.
+- `cargo plugins brushes --check` uses authenticated GitHub CLI to check the latest release tag and asset ID or the default branch commit. The daily workflow also checks these sources. Changes and lookup errors return a nonzero status. A branch update can be documentation only.
 
-Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. Inspection is read-only. Only the separate `update` command replaces recognized installed brush bundles. Verify licenses, preset coverage, dependencies and strokes in an isolated library before updating upstream pins and original file hashes. Keep tilt and handedness variants separate.
+Local inspection reports `MATCH` for reviewed bytes, `DIFFERENT` for changed bytes (including local patches), and `MANUAL` for sources requiring human review. These findings are informational. Inspection is read-only. Only the separate `update` command replaces recognized installed brush bundles. For new sources, verify licenses, dependencies and strokes in an isolated library before adding them. Keep tilt and handedness variants separate.
+
+Author downloads track a specific URL and optional ZIP member. New filenames or download locations need verification. The daily workflow reports unavailable sources and retains their pins while processing other updates. Local checks return a failure for unresolved downloads. Split packs are recognized by reconstructed contents. Some original manifests list missing resources, so locally repaired copies are kept and new incomplete updates are rejected.
+
+For gated or unverified sources put a complete, legally obtained same-name `.bundle` in `~/Library/Application Support/krita-plugin-maintenance/incoming/`. The next update checks it locally. It never installs unknown names, deletes input files or reapplies the same accepted content.
 
 ### Local brush libraries
+
+When a managed pack receives a compatible update, the updater stages the whole shared library, reconstructs every pack and compares every member before replacing changed files. Existing shared assets must survive. A failed readback rolls back the set and receipt. The following commands also support initial setup and independent exports.
 
 Use Python 3.11+ with the CLI. Use a fresh output directory outside Krita's resource folder.
 

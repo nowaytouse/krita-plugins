@@ -4,66 +4,34 @@ on:
     - cron: '27 2 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
-
+permissions: {}
 concurrency: upstream
 jobs:
-  brushes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  roll:
+    if: github.ref == 'refs/heads/main' && github.repository == 'nowaytouse/krita-plugins'
+    uses: ./.github/workflows/build.yml
+    with:
+      rolling: true
     permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Compare reviewed brush sources
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: cargo plugins brushes --check | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
-  sync:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    outputs:
-      changed: ${{ steps.fetch.outputs.changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: fetch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cargo plugins sync | tee -a "$GITHUB_STEP_SUMMARY"
-          if test -f target/candidates/plugins.json; then
-            python3 tests/packages.py --candidates
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-        shell: bash
-      - if: steps.fetch.outputs.changed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: candidates
-          path: target/candidates/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 2
+      contents: write
+      actions: read
   notify:
-    needs: sync
-    if: needs.sync.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    needs: roll
+    if: always() && (needs.roll.result == 'success' || needs.roll.result == 'failure')
     permissions:
       issues: write
     runs-on: ubuntu-latest
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.roll.result }}
         run: |
-          title='Review upstream Krita plugin changes'
-          id=$(gh issue list --repo "$GITHUB_REPOSITORY" --author 'app/github-actions' --state open --json number,title --jq '.[] | select(.title=="Review upstream Krita plugin changes") | .number' | head -1)
-          body="Candidate archives and upstream comparisons are available in [the latest check]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Review the changes and test in Krita before promoting plugins.json."
-          if test -n "$id"; then
+          title='Krita rolling update blocked'
+          id=$(gh issue list --repo "$GITHUB_REPOSITORY" --author 'app/github-actions' --state open --json number,title --jq '.[] | select(.title=="Krita rolling update blocked") | .number' | head -1)
+          body="Check the [failed job]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for the source, patch or release check that stopped the update. The next scheduled run retries automatically."
+          if test "$RESULT" = success; then
+            if test -n "$id"; then gh issue close "$id" --repo "$GITHUB_REPOSITORY"; fi
+          elif test -n "$id"; then
             gh issue edit "$id" --repo "$GITHUB_REPOSITORY" --body "$body"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"

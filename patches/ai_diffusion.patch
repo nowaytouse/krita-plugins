@@ -1,5 +1,5 @@
 diff --git a/ai_diffusion/document.py b/ai_diffusion/document.py
-index c6cc0d4..12460c5 100644
+index c6cc0d420cea521e19ea7b711650c8784bb55add..12460c5a2284691681a00940327e9ffde18e949b 100644
 --- a/ai_diffusion/document.py
 +++ b/ai_diffusion/document.py
 @@ -166,6 +166,11 @@ class KritaDocument(Document):
@@ -15,7 +15,7 @@ index c6cc0d4..12460c5 100644
                  cached = cls._instances[id]
                  if cached._doc in all_docs:  # don't reuse if the document was closed
 diff --git a/ai_diffusion/extension.py b/ai_diffusion/extension.py
-index 4791ed3..f9280a2 100644
+index 4791ed39929cd29c535dd37b3439c81be1a62027..f9280a2c0d299589bb9695650334c785a4c5a17f 100644
 --- a/ai_diffusion/extension.py
 +++ b/ai_diffusion/extension.py
 @@ -52,7 +52,7 @@ class AIToolsExtension(Extension):
@@ -28,7 +28,7 @@ index 4791ed3..f9280a2 100644
      def shutdown(self):
          root.server.terminate()
 diff --git a/ai_diffusion/settings.py b/ai_diffusion/settings.py
-index d484995..07bedc1 100644
+index df96197ebcd486d4bc407dc5234640b873d828a1..56839486bf82399bba56f4bfec7241d8a7e2c20f 100644
 --- a/ai_diffusion/settings.py
 +++ b/ai_diffusion/settings.py
 @@ -171,11 +171,11 @@ class Settings(QObject):
@@ -46,7 +46,7 @@ index d484995..07bedc1 100644
      server_mode: ServerMode
      _server_mode = Setting(
 diff --git a/ai_diffusion/ui/diffusion.py b/ai_diffusion/ui/diffusion.py
-index 3d808e3..85dcbca 100644
+index 3d808e3aed974ca92c6b76fa01fde001b1580a62..85dcbcadfc0fa3e02cfd27cdc6f8489a5430e26e 100644
 --- a/ai_diffusion/ui/diffusion.py
 +++ b/ai_diffusion/ui/diffusion.py
 @@ -347,6 +347,7 @@ class HistoryDockWidget(DockWidget):

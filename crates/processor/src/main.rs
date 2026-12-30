@@ -36,7 +36,7 @@ fn commit(s: &str) -> Result<()> {
 }
 
 impl Plugin {
-    fn validate(&self, name: &str) -> Result<()> {
+    fn validate(&self, name: &str, root: &Path) -> Result<()> {
         let parts: Vec<_> = self.repo.split('/').collect();
         ensure!(
             parts.len() == 2 && parts.iter().all(|p| valid_name(p)),
@@ -51,7 +51,7 @@ impl Plugin {
             commit(base)?;
         }
         ensure!(
-            self.patch == Path::new(&format!("patches/{name}.patch")).is_file(),
+            self.patch == root.join(format!("patches/{name}.patch")).is_file(),
             "patch declaration does not match the patches directory"
         );
         Ok(())
@@ -124,14 +124,16 @@ fn fetch(dir: &Path, url: &str, sha: &str) -> Result<()> {
 // Apply only to a disposable index. No upstream checkout or plugin code runs here.
 fn fork_tree(dir: &Path, base: &str, patch: Option<&Path>) -> Result<String> {
     let temp = tempfile::tempdir_in(dir)?;
-    let index = temp.path().canonicalize()?.join("index");
+    // Git for Windows cannot create index.lock with a verbatim Win32 path.
+    // Keep canonical paths, omitting the prefix only when it is safe.
+    let index = dunce::canonicalize(temp.path())?.join("index");
     let run = |args: &[&str], patch: Option<&Path>| -> Result<String> {
         let mut cmd = Command::new("git");
         cmd.current_dir(dir)
             .env("GIT_INDEX_FILE", &index)
             .args(args);
         if let Some(path) = patch {
-            cmd.arg(path.canonicalize()?);
+            cmd.arg(dunce::canonicalize(path)?);
         }
         let out = cmd.output()?;
         ensure!(
@@ -197,12 +199,17 @@ fn validate_tree(dir: &Path, tree: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
+fn cache(name: &str) -> Result<std::path::PathBuf> {
     let dir = Path::new("target/upstreams").join(name);
     fs::create_dir_all(&dir)?;
     if !dir.join("HEAD").is_file() {
         git(&dir, &["init", "--bare", "--quiet"])?;
     }
+    Ok(dir)
+}
+
+fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
+    let dir = cache(name)?;
     let base = spec.fork_base.as_deref().unwrap_or(&spec.upstream);
     fetch(&dir, &spec.url(), &spec.upstream)?;
     fetch(&dir, &spec.url(), base)?;
@@ -234,10 +241,7 @@ fn package(name: &str, spec: &Plugin, output: &Path) -> Result<()> {
         let mut args = vec!["archive", "--format=zip", &stamp, &origin, &output];
         let license;
         if name == "comics_preview_docker" && git(&dir, &["ls-tree", tree, "LICENSE"])?.is_empty() {
-            license = format!(
-                "--add-file={}",
-                Path::new("LICENSE").canonicalize()?.display()
-            );
+            license = format!("--add-file={}", dunce::canonicalize("LICENSE")?.display());
             args.push(&license);
         }
         args.push(tree);
@@ -272,7 +276,7 @@ const EXTRAS: [&str; 2] = ["ai_diffusion", "brush_variants"];
 fn build(specs: &Catalog, out: &Path, extras: &[&str]) -> Result<()> {
     fs::create_dir_all(out)?;
     let stage = tempfile::tempdir_in(out)?;
-    let path = stage.path().canonicalize()?;
+    let path = dunce::canonicalize(stage.path())?;
     let dir = &path;
     let mut sums = String::new();
     for (name, p) in specs {
@@ -311,11 +315,36 @@ fn build(specs: &Catalog, out: &Path, extras: &[&str]) -> Result<()> {
     Ok(())
 }
 
+// The desktop package can be invoked directly, without Shelf setting its cwd.
+// A broken installation must not pick up a different updater from the caller.
+#[cfg(any(windows, target_os = "linux", test))]
+fn bundled_root(exe: &Path) -> Result<Option<std::path::PathBuf>> {
+    let resources = exe.with_file_name("Resources");
+    let packaged = exe
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name.eq_ignore_ascii_case("Krita Shelf"));
+    if !packaged && !resources.try_exists()? {
+        return Ok(None);
+    }
+    for file in ["plugins.json", "crates/processor/src/update.py"] {
+        ensure!(
+            resources.join(file).is_file(),
+            "Missing Shelf resource: {file}"
+        );
+    }
+    Ok(Some(resources))
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
+        println!("cargo plugins inventory [--online] | install MODULE | update [MODULE]");
         println!(
-            "cargo plugins <check|sync|package> [module]\ncargo plugins update: maintain installed macOS forks and reviewed brushes\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins brushes split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
+            "cargo plugins enable|disable|uninstall|restore MODULE | repair | passed | reproduced | resume | diagnose | export | import"
+        );
+        println!(
+            "cargo plugins <check|sync|package> [module]\ncargo plugins update: maintain installed forks and reviewed brushes\ncheck: compare upstream tips\nsync: fetch and package changes in target/candidates\npackage: build reviewed pairs in target/dist\ncargo plugins brushes [--check | directory]: validate sources, check GitHub or inspect local files\ncargo plugins brushes split OUT PACK... | join OUT PACK... | rebuild OUT DIR [PACK...] | verify DIR\ncargo plugins profile: unlock the optional profile locally (see docs/PROFILE.md)"
         );
         return Ok(());
     }
@@ -327,19 +356,79 @@ fn main() -> Result<()> {
         return profile::export();
     }
     ensure!(args.len() <= 2, "too many arguments");
-    let mut catalog: Catalog = serde_json::from_str(&fs::read_to_string("plugins.json")?)?;
+    let mode = args[0].as_str();
+    let single = matches!(
+        mode,
+        "install" | "enable" | "disable" | "uninstall" | "restore"
+    ) || (mode == "update" && args.len() == 2);
+    let maintenance = single
+        || matches!(
+            mode,
+            "update"
+                | "inventory"
+                | "repair"
+                | "passed"
+                | "reproduced"
+                | "resume"
+                | "diagnose"
+                | "export"
+                | "import"
+        );
+    #[cfg(any(windows, target_os = "linux"))]
+    let bundle = if maintenance {
+        bundled_root(&env::current_exe()?)?
+    } else {
+        None
+    };
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let bundle: Option<std::path::PathBuf> = None;
+    let root = bundle.as_deref().unwrap_or(Path::new("."));
+    let mut catalog: Catalog =
+        serde_json::from_str(&fs::read_to_string(root.join("plugins.json"))?)?;
     ensure!(!catalog.is_empty(), "empty catalog");
     for (name, p) in &catalog {
-        p.validate(name).with_context(|| name.clone())?;
+        p.validate(name, root).with_context(|| name.clone())?;
     }
-    if args == ["update"] {
-        ensure!(cfg!(target_os = "macos"), "update requires macOS");
-        let status = Command::new("python3")
-            .args(["-I", "-B", "crates/processor/src/update.py"])
-            .args(EXTRAS)
-            .args(catalog.keys())
-            .status()
-            .context("running the Krita 6 updater with Python 3.11+")?;
+    if maintenance {
+        ensure!(
+            cfg!(any(target_os = "macos", windows))
+                || (cfg!(target_os = "linux") && (mode == "diagnose" || single)),
+            "Linux supports diagnose and confirmed single-plugin actions only (otherwise read-only)"
+        );
+        let mut cmd = Command::new(if cfg!(windows) {
+            "python.exe"
+        } else {
+            "python3"
+        });
+        cmd.current_dir(root)
+            .args(["-X", "utf8", "-I", "-B", "crates/processor/src/update.py"]);
+        if single {
+            let name = args.get(1).context("expected plugin name")?;
+            ensure!(
+                catalog.contains_key(name) || EXTRAS.contains(&name.as_str()),
+                "unknown plugin"
+            );
+            cmd.arg(format!("--{}", args[0])).arg(name);
+        } else {
+            if args[0] == "inventory" {
+                ensure!(
+                    args.len() == 1 || args[1] == "--online",
+                    "expected inventory [--online]"
+                );
+                cmd.arg(if args.len() == 1 {
+                    "--inventory"
+                } else {
+                    "--online"
+                });
+            } else if mode != "update" {
+                ensure!(args.len() == 1, "unexpected arguments");
+                cmd.arg(format!("--{mode}"));
+            }
+            cmd.args(EXTRAS).args(catalog.keys());
+        }
+        let status = cmd.status().context(
+            "Shelf requires Python 3.11+ on PATH (python.exe on Windows, python3 elsewhere)",
+        )?;
         ensure!(status.success(), "Krita resources update incomplete");
         return Ok(());
     }
@@ -363,10 +452,14 @@ fn main() -> Result<()> {
         }
         return build(&selected, &out, &extras);
     }
-    ensure!(matches!(mode, "check" | "sync"), "unknown command");
+    ensure!(
+        matches!(mode, "check" | "sync" | "discover"),
+        "unknown command"
+    );
     let mut changed = Catalog::new();
     let mut failures = Vec::new();
-    if !extras.is_empty()
+    if mode != "discover"
+        && !extras.is_empty()
         && !Command::new("python3")
             .args([
                 "-I",
@@ -391,6 +484,13 @@ fn main() -> Result<()> {
                     "{name} https://github.com/{}/compare/{}...{tip}",
                     p.repo, p.upstream
                 );
+                if mode == "discover" {
+                    let dir = cache(name)?;
+                    for revision in [&p.upstream, &tip] {
+                        fetch(&dir, &p.url(), revision)?;
+                        validate_tree(&dir, revision, name)?;
+                    }
+                }
                 p.upstream = tip;
                 changed.insert(name.clone(), p.clone());
                 catalog.insert(name.clone(), p.clone());
@@ -398,7 +498,14 @@ fn main() -> Result<()> {
             Err(err) => failures.push(format!("{name}: {err:#}")),
         }
     }
-    if mode == "sync" {
+    if mode == "discover" {
+        ensure!(failures.is_empty(), "{}", failures.join("\n"));
+        fs::create_dir_all("target/candidates")?;
+        fs::write(
+            "target/candidates/discovered.json",
+            serde_json::to_string_pretty(&catalog)? + "\n",
+        )?;
+    } else if mode == "sync" {
         let out = Path::new("target/candidates");
         fs::create_dir_all(out)?;
         let lock = out.join("plugins.json");

@@ -1,5 +1,5 @@
 diff --git a/brush_variants/__init__.py b/brush_variants/__init__.py
-index 79e9fa6..959466c 100644
+index 79e9fa6..9108fa5 100644
 --- a/brush_variants/__init__.py
 +++ b/brush_variants/__init__.py
 @@ -28,7 +28,7 @@ import math, random
@@ -31,103 +31,175 @@ index 79e9fa6..959466c 100644
          action.triggered.connect(self.mutate)
  
      def mutate(self):
-@@ -98,6 +102,12 @@ class Mutator(Extension):
+@@ -98,32 +102,46 @@ class Mutator(Extension):
          if view.document() == None:
              return
          
+-        #Brush mutations...
+-        newSize = view.brushSize() + calculate_mutation(clamp(sizeMutMax()[0], sizeMutMax()[1], view.brushSize()) * sizeMutMax()[2], nSizeMut)
+-        view.setBrushSize(clamp(1, 1000, newSize))
+-
+-        newRotation = view.brushRotation() + calculate_mutation(rotationMutMax, nRotationMut)
+-        view.setBrushRotation(newRotation)
+-        
+-        newOpacity = view.paintingOpacity() + calculate_mutation(opacityMutMax, nOpacityMut)
+-        view.setPaintingOpacity(clamp(0.01, 1, newOpacity))
+-        
+-        newFlow = view.paintingFlow() + calculate_mutation(flowMutMax, nFlowMut)
+-        view.setPaintingFlow(clamp(0.01, 1, newFlow))
+-        
+-        #Color mutations...
+-        managedColorFG = view.foregroundColor()
+-        canvasColorFG = managedColorFG.colorForCanvas(view.canvas())
+-
+-        mutatedNormalizedHue = canvasColorFG.hueF() + calculate_mutation(hueMutMax, nHueMut)
+-        mutatedNormalizedSaturation = clamp(0.01, 1, canvasColorFG.saturationF() + calculate_mutation(saturationMutMax, nSaturationMut))
+-        mutatedNormalizedValue = clamp(0, 1, canvasColorFG.valueF() + calculate_mutation(valueMutMax, nValueMut))
+-
+-        canvasColorFG.setHsvF(mutatedNormalizedHue, mutatedNormalizedSaturation, mutatedNormalizedValue)
+-        view.setForeGroundColor(ManagedColor.fromQColor(canvasColorFG))
 +        docker = window.qwindow().findChild(MutatorDocker, "brushVariantsDocker")
 +        if docker is None:
 +            return
++        change_color = nHueMut or nSaturationMut or nValueMut
++        if not (nSizeMut or nRotationMut or nOpacityMut or nFlowMut or change_color):
++            view.showFloatingMessage(label("Raise a slider above 0%", "请将至少一个滑杆调到 0% 以上"), QIcon(), 1800, 2)
++            return
 +        if not docker.capture(view):
 +            return
+ 
+-        # Low-priority canvas-floating message...
+-        view.showFloatingMessage(i18n("Settings mutated!"), QIcon(), 1000, 2) 
++        if nSizeMut:
++            newSize = view.brushSize() + calculate_mutation(clamp(sizeMutMax()[0], sizeMutMax()[1], view.brushSize()) * sizeMutMax()[2], nSizeMut)
++            view.setBrushSize(clamp(1, 1000, newSize))
++        if nRotationMut:
++            newRotation = view.brushRotation() + calculate_mutation(rotationMutMax, nRotationMut)
++            view.setBrushRotation(newRotation)
++        if nOpacityMut:
++            newOpacity = view.paintingOpacity() + calculate_mutation(opacityMutMax, nOpacityMut)
++            view.setPaintingOpacity(clamp(0.01, 1, newOpacity))
++        if nFlowMut:
++            newFlow = view.paintingFlow() + calculate_mutation(flowMutMax, nFlowMut)
++            view.setPaintingFlow(clamp(0.01, 1, newFlow))
++        if change_color:
++            managedColorFG = view.foregroundColor()
++            canvasColorFG = managedColorFG.colorForCanvas(view.canvas())
 +
-         #Brush mutations...
-         newSize = view.brushSize() + calculate_mutation(clamp(sizeMutMax()[0], sizeMutMax()[1], view.brushSize()) * sizeMutMax()[2], nSizeMut)
-         view.setBrushSize(clamp(1, 1000, newSize))
-@@ -119,7 +129,14 @@ class Mutator(Extension):
-         mutatedNormalizedSaturation = clamp(0.01, 1, canvasColorFG.saturationF() + calculate_mutation(saturationMutMax, nSaturationMut))
-         mutatedNormalizedValue = clamp(0, 1, canvasColorFG.valueF() + calculate_mutation(valueMutMax, nValueMut))
++            mutatedNormalizedHue = canvasColorFG.hueF() + calculate_mutation(hueMutMax, nHueMut)
++            mutatedNormalizedSaturation = clamp(0.01, 1, canvasColorFG.saturationF() + calculate_mutation(saturationMutMax, nSaturationMut))
++            mutatedNormalizedValue = clamp(0, 1, canvasColorFG.valueF() + calculate_mutation(valueMutMax, nValueMut))
++
++            if canvasColorFG.hueF() < 0:
++                mutatedNormalizedSaturation = 0.0
++            elif not nSaturationMut:
++                mutatedNormalizedSaturation = canvasColorFG.saturationF()
++            canvasColorFG.setHsvF(mutatedNormalizedHue % 1.0, mutatedNormalizedSaturation,
++                                  mutatedNormalizedValue, canvasColorFG.alphaF())
++            view.setForeGroundColor(ManagedColor.fromQColor(canvasColorFG))
++
++        view.showFloatingMessage(label("Brush varied · Restore original to reset",
++                                       "已生成变体，可点「恢复原参数」还原"), QIcon(), 1500, 2)
  
--        canvasColorFG.setHsvF(mutatedNormalizedHue, mutatedNormalizedSaturation, mutatedNormalizedValue)
-+        if not (nHueMut or nSaturationMut or nValueMut):
-+            return
-+        if canvasColorFG.hueF() < 0:
-+            mutatedNormalizedSaturation = 0.0
-+        elif not nSaturationMut:
-+            mutatedNormalizedSaturation = canvasColorFG.saturationF()
-+        canvasColorFG.setHsvF(mutatedNormalizedHue % 1.0, mutatedNormalizedSaturation,
-+                              mutatedNormalizedValue, canvasColorFG.alphaF())
-         view.setForeGroundColor(ManagedColor.fromQColor(canvasColorFG))
  
-         # Low-priority canvas-floating message...
-@@ -153,7 +170,8 @@ class MutatorDocker(DockWidget):
+ def calculate_mutation(mutationMax, nScale):
+@@ -150,10 +168,13 @@ class MutatorDocker(DockWidget):
+     This class handles the GUI elements that assign mutation values.
+     Can be found inside Krita's Settings>Dockers menu.
+     '''
++    MAX_ORIGINALS = 16
++
      def __init__(self):
          super().__init__()
          
 -        self.setWindowTitle(i18n("Mutator"))
 +        self.setWindowTitle(label("Brush Variants", "笔刷变体"))
-+        self.original = None
++        self.originals = []
          
          # Create body, set widget and setup layout...
          body = QWidget(self)
-@@ -233,10 +251,14 @@ class MutatorDocker(DockWidget):
+@@ -233,10 +254,17 @@ class MutatorDocker(DockWidget):
          body.layout().addStretch()
  
          # Create mutate button...
 -        mutateButton = QPushButton(i18n("Mutate"))
+-        mutateButton.setToolTip(i18n("Invokes the \"Mutate\" action, which randomly mutates various global brush and color settings based on the mutation settings configured above."))
 +        mutateButton = QPushButton(label("Vary brush", "生成变体"))
-         mutateButton.setToolTip(i18n("Invokes the \"Mutate\" action, which randomly mutates various global brush and color settings based on the mutation settings configured above."))
++        mutateButton.setToolTip(label("Set a slider to 0% to keep that setting. Try several strokes with the same preset.",
++                                      "滑杆设为 0% 可保留该参数。用同一预设试画几笔。"))
          mutateButton.clicked.connect(self.trigger_mutate)
          body.layout().addWidget(mutateButton)
 +        self.restore_button = QPushButton(label("Restore original", "恢复原参数"))
++        self.restore_button.setToolTip(label("Restore the current preset’s first settings. Switching canvas clears all saved settings.",
++                                             "恢复当前预设首次变化前的参数。切换画布会清空所有恢复记录。"))
 +        self.restore_button.setEnabled(False)
 +        self.restore_button.clicked.connect(self.restore)
 +        body.layout().addWidget(self.restore_button)
      
           
      # Slider event handlers...
-@@ -277,13 +299,45 @@ class MutatorDocker(DockWidget):
+@@ -277,13 +305,63 @@ class MutatorDocker(DockWidget):
  
  
      def trigger_mutate(self):
 -        Krita.instance().action("mutate").activate(QAction.Trigger)
+-
+-
+-    def canvasChanged(self, canvas): # Unused
+-        pass
 +        action = Krita.instance().action("brush_variants_mutate")
 +        if action is not None:
 +            action.trigger()
++
++    def original_index(self, preset):
++        # Resource equality checks Krita's ID, even across fresh Python wrappers.
++        # Also check file and name for resources with a shared placeholder ID.
++        for index, (saved, _) in enumerate(self.originals):
++            if (saved == preset and saved.filename() == preset.filename()
++                    and saved.name() == preset.name()):
++                return index
++        return None
 +
 +    def capture(self, view):
 +        preset = view.currentBrushPreset()
 +        if not preset:
 +            return False
-+        key = (preset.filename(), preset.name())
-+        if self.original is None or self.original[0] != key:
-+            self.original = (key, view.brushSize(), view.brushRotation(),
-+                             view.paintingOpacity(), view.paintingFlow(), view.foregroundColor())
-+            self.restore_button.setEnabled(True)
++        if self.original_index(preset) is not None:
++            return True
++        if len(self.originals) >= self.MAX_ORIGINALS:
++            view.showFloatingMessage(label("Restore a saved preset before varying another",
++                                           "恢复记录已满，请先切回一个已生成变体的预设并恢复"),
++                                     QIcon(), 2600, 2)
++            return False
++        settings = (view.brushSize(), view.brushRotation(), view.paintingOpacity(),
++                    view.paintingFlow(), view.foregroundColor())
++        self.originals.append((preset, settings))
++        self.restore_button.setEnabled(True)
 +        return True
 +
 +    def restore(self):
 +        window = Krita.instance().activeWindow()
 +        view = window.activeView() if window else None
-+        if not self.original or not view or not view.document():
++        if not self.originals or not view or not view.document():
 +            return
-+        preset, size, rotation, opacity, flow, color = self.original
 +        current = view.currentBrushPreset()
-+        if current and (current.filename(), current.name()) == preset:
-+            view.setBrushSize(size)
-+            view.setBrushRotation(rotation)
-+            view.setPaintingOpacity(opacity)
-+            view.setPaintingFlow(flow)
-+            view.setForeGroundColor(color)
-+        else:
-+            view.showFloatingMessage(label("Brush has changed", "笔刷已切换"), QIcon(), 1200, 2)
-+        self.canvasChanged(None)
- 
- 
--    def canvasChanged(self, canvas): # Unused
--        pass
++        index = self.original_index(current) if current else None
++        if index is None:
++            hint = label("No original for this preset. Try {}", "此预设没有恢复记录，请试试「{}」")
++            view.showFloatingMessage(hint.format(self.originals[-1][0].name()), QIcon(), 2200, 2)
++            return
++        size, rotation, opacity, flow, color = self.originals[index][1]
++        view.setBrushSize(size)
++        view.setBrushRotation(rotation)
++        view.setPaintingOpacity(opacity)
++        view.setPaintingFlow(flow)
++        view.setForeGroundColor(color)
++        del self.originals[index]
++        self.restore_button.setEnabled(bool(self.originals))
++        view.showFloatingMessage(label("Original settings restored", "已恢复原参数"), QIcon(), 1200, 2)
++
 +    def canvasChanged(self, canvas):
-+        self.original = None
++        self.originals = []
 +        if hasattr(self, "restore_button"):
 +            self.restore_button.setEnabled(False)
  

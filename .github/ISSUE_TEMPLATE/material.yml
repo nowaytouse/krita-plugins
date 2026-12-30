@@ -1,0 +1,34 @@
+name: Submit a Krita resource
+description: Suggest a brush pack or plugin for review. Do not attach private or paid files.
+title: "[Material] "
+body:
+  - type: input
+    id: origin
+    attributes:
+      label: Author and original HTTPS project or release URL
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type
+      options: [Brush pack, Python plugin]
+    validations:
+      required: true
+  - type: textarea
+    id: rights
+    attributes:
+      label: License, proof URL, attribution and permission to distribute modifications
+      description: If uncertain, request a link-only listing. Never upload the material here.
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Tested Krita version, platform, known issues and dependencies
+    validations:
+      required: true
+  - type: input
+    id: checksum
+    attributes:
+      label: Release version and SHA-256 if available
