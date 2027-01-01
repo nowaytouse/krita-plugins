@@ -196,7 +196,7 @@ def running():
     return status == 0
 
 
-def replace(pairs, backup, verify):
+def replace(pairs, backup, verify, *, create=None):
     # Retain originals until every replacement, including the receipt, succeeds.
     backup.mkdir()
     moved = []
@@ -204,6 +204,11 @@ def replace(pairs, backup, verify):
         for new, dest in pairs:
             old = backup / dest.name
             require(not dest.is_symlink(), "Unexpected destination symlink")
+            if dest == create:
+                # Publish atomically without overwriting a concurrent install.
+                os.link(new, dest)
+                moved.append((new, dest, old))
+                continue
             if dest.exists():
                 dest.rename(old)
             moved.append((new, dest, old))
@@ -211,6 +216,10 @@ def replace(pairs, backup, verify):
         verify()
     except BaseException:
         for new, dest, old in reversed(moved):
+            if dest == create:
+                if plain(dest) and dest.exists() and new.samefile(dest):
+                    dest.unlink()
+                continue
             if dest.exists():
                 dest.rename(new)
             if old.exists():
@@ -458,6 +467,75 @@ def prepare_brushes(root, receipt, work):
     return [(p, root / name) for name, p in replacements.items()], before
 
 
+BRUSH_CATALOG = Path(__file__).resolve().parents[3] / "brushes.json"
+# These exact editions have stale resource digests or missing dependencies.
+SOURCE_ONLY = frozenset({
+    "52c07466977ae3bf43c485971667bbb2ed19c750ee5f976ad0f481db7e9fb6ba",  # Eo_Bundle_v3.bundle
+    "c85ad9265b4a8aa3e116c262a5f7ee5adc8f7cfd8123e4f80fb999b024bf8691",  # Ink_Pro_Artist.bundle
+    "566c6d9e863d6f33808cab758c385093f448552d15aff666a70e56729b8b1f4f",  # RazcoreRad.bundle
+    "5fa869fec5b73e31868ae71271ff3d9ac9c1f8c43692d09e247119ea3bd390cd",  # Charcoal_KA.bundle
+    "80fa982f633bccc6cc4088c17b1df11ec5b7c6a9485beb7d24c29296f539d816",  # Chalks_for_Children.bundle
+    "3a5ecd03f59a005e118de4ffa28499907a4c4f3c32e5d7841bcf848760b21640",  # Muses.bundle
+    "245368a74ec39b4da66f75cc0b375e2d396fc329231311cbb7dd74745ccb3046",  # SK_V1.bundle
+    "85a32a0e848da4f29ca64a2d5767656d6675309feb9b0b6ac07e42cb20ec926f",  # SK_V1_.bundle
+})
+
+
+def prepare_brush_install(root, name, receipt, work):
+    require(name.endswith(".bundle") and name != bundles["POOL"] and Path(name).name == name
+            and not re.search(r"[\\:\x00-\x1f]", name), "Invalid brush name")
+    require(plain(BRUSH_CATALOG), "Invalid brush catalog")
+    item = json.loads(BRUSH_CATALOG.read_bytes()).get(name)
+    require(item and item["kind"] in ("web", "head", "release"), "Unknown or manual brush")
+    require(not os.path.lexists(root / name), "Brush already exists")
+    require(not running(), "Close Krita before installing brushes")
+    expected = item["sha256"]
+    require(re.fullmatch("[0-9a-f]{64}", expected), "Bad brush digest")
+    require(expected not in SOURCE_ONLY, "Incomplete standalone bundle. See the author's page.")
+    new = work / name
+    if item["kind"] == "web":
+        require(item["download"].startswith("https://") and re.fullmatch("[0-9a-f]{64}", item["content"]),
+                "Invalid web source")
+        bundles["fetch_web"](item, new, work)
+    else:
+        require(re.fullmatch(r"[\w-]+/[\w.-]+", item["repo"]) and ".." not in item["repo"],
+                "Invalid repository")
+        download(brush_url(name, item), new, expected)
+    require(sha(new) == expected, "Brush checksum mismatch")
+    files = bundles["archive"](new)
+    bundles["validate_resources"](files)
+    if item["kind"] == "web":
+        require(bundles["content_id"](files) == item["content"], "Unexpected brush contents")
+
+    def alias(key):
+        return key.split("/")[0].casefold(), Path(key).name.casefold()
+
+    additions = set()
+    for key in files:
+        if "/" in key and not key.endswith("/") and not key.startswith("META-INF/"):
+            require(alias(key) not in additions, f"Duplicate brush resource: {key}")
+            additions.add(alias(key))
+
+    def fail(error):
+        raise error
+
+    for folder, dirs, names in os.walk(root, onerror=fail):
+        path = Path(folder)
+        require(all(plain(path / d) for d in dirs), "Unexpected resource directory link")
+        for filename in names:
+            other = path / filename
+            require(alias(other.relative_to(root).as_posix()) not in additions,
+                    f"Brush collides with loose resource: {filename}")
+            if filename.casefold().endswith(".bundle"):
+                require(filename.casefold() != name.casefold(), "Brush already exists")
+                require(plain(other) and other.is_file(), "Invalid local bundle")
+                with ZipFile(other, metadata_encoding="utf-8") as archive:
+                    require(additions.isdisjoint(alias(k) for k in archive.namelist()),
+                            f"Brush collides with {filename}")
+    receipt.setdefault("brushes", {})[name] = expected
+    return [(new, root / name)]
+
+
 def plugin_choices(root):
     """Only report catalog names, never arbitrary filenames or source content."""
     known = set(json.loads(Path("plugins.json").read_text())) | {"ai_diffusion", "brush_variants"}
@@ -506,8 +584,9 @@ def write_blocker():
         return str(error)
 
 
-def update(root, modules, *, single=False, install=False, action=None, rc=None):
+def update(root, modules, *, single=False, install=False, action=None, rc=None, brush=None):
     observed = authorization(root, rc)
+    require(brush is None or not observed, "Brush installation requires macOS")
     if observed:
         require(len(modules) == 1 and (action in ("enable", "disable", "uninstall", "restore")
                 or (not action and (single or install))), "Only one plugin change is supported")
@@ -595,7 +674,7 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
         if install:
             require(not running(), "Close Krita before installing plugins")
             check_target()
-        pending = prepare_plugins(root, modules, receipt, work, Path("target/dist"), install=install)
+        pending = [] if brush is not None else prepare_plugins(root, modules, receipt, work, Path("target/dist"), install=install)
         settings_pairs = []
         if install:
             after = manage["flags"](settings, {modules[0]: False})[1]
@@ -604,7 +683,10 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
                 staged.write_bytes(after)
                 staged.chmod(0o600)
                 settings_pairs.append((staged, rc))
-        brushes, before = ([], {}) if single or install else prepare_brushes(root, receipt, work)
+        if brush is not None:
+            brushes, before = prepare_brush_install(root, brush, receipt, work), {}
+        else:
+            brushes, before = ([], {}) if single or install else prepare_brushes(root, receipt, work)
         pending += brushes
         if running():
             if pending:
@@ -648,7 +730,8 @@ def update(root, modules, *, single=False, install=False, action=None, rc=None):
             check_target()
             if install:
                 folder.mkdir(exist_ok=True)
-            replace(settings_pairs + pending + [(new, record)], backup, lambda: verify(receipt))
+            replace(settings_pairs + pending + [(new, record)], backup, lambda: verify(receipt),
+                    create=root / brush if brush is not None else None)
             for _, dest in pending:
                 if dest.suffix != ".desktop":
                     print("UPDATED", dest.name)
@@ -735,6 +818,8 @@ def inventory(root, modules, online, rc=None):
                     status = "local"
                 elif not matches and online:
                     status = "update"
+        elif os.getenv("KRITA_SHELF_VIEW") and entry.get("sha256") in SOURCE_ONLY:
+            status = "source_only"
         rows.append(dict(name=name, kind=kind, status=status, source=entry.get("repo", ""),
                          preview=manage["preview"](dest) if os.getenv("KRITA_SHELF_VIEW") else "",
                          url=url, pin=entry.get("revision") or entry.get("tag") or entry.get("sha256", ""),
@@ -801,6 +886,10 @@ if __name__ == "__main__":
     mode, *args = sys.argv[1:]
     if sys.platform == "linux":
         require(len(args) == 1, "Expected exactly one plugin")
+    if mode == "--install-brush":
+        require(sys.platform == "darwin" and len(args) == 1, "Brush installation requires macOS and one bundle")
+        update(root, [], rc=rc, brush=args[0])
+        sys.exit(0)
     known = set(json.loads(Path("plugins.json").read_text())) | {"ai_diffusion", "brush_variants"}
     require(set(args if mode.startswith("--") else sys.argv[1:]) <= known, "Unknown plugin name")
     if mode in ("--inventory", "--online"):

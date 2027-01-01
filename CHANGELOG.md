@@ -6,6 +6,9 @@
 
 ## Unreleased
 
+- Open Shelf in a visual gallery with live search, keyboard previews, local favorites and a return path from each brush pack.
+- Install an individual catalog brush pack from Shelf or `install-brush`. Check pinned downloads, dependencies and local conflicts before adding it to the library.
+
 - Fix isolated Git index creation and archive paths when packaging plugins on Windows.
 
 - Browse indexed materials in Krita Shelf, filter by tags and sources, save local favorites and compare preset settings. Try a brush on a fresh document with the optional Shelf Trial plugin.

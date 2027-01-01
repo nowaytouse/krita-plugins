@@ -1,9 +1,14 @@
 use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use gpui::{Image, ImageFormat};
 use serde::Deserialize;
+use std::sync::Arc;
 use std::{env, path::PathBuf, process::Command};
 
 #[derive(Default, Deserialize)]
 pub struct Library {
+    #[serde(default)]
+    pub tags: Vec<String>,
     #[serde(default)]
     pub total: usize,
     #[serde(default)]
@@ -40,9 +45,18 @@ pub struct Item {
     pub pin: String,
     #[serde(default)]
     pub enabled: bool,
-    #[serde(default)]
-    pub preview: String,
+    #[serde(default, deserialize_with = "thumbnail")]
+    pub preview: Option<Arc<Image>>,
     source: String,
+}
+
+fn thumbnail<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Arc<Image>>, D::Error> {
+    let data = String::deserialize(d)?;
+    Ok(STANDARD
+        .decode(data)
+        .ok()
+        .filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"))
+        .map(|b| Arc::new(Image::from_bytes(ImageFormat::Png, b))))
 }
 
 impl Item {
@@ -58,6 +72,9 @@ impl Item {
         }
     }
     pub fn matches(&self, query: &str) -> bool {
+        if query.is_empty() {
+            return true;
+        }
         let (name, desc, _) = self.label();
         let fields = [
             name,
@@ -79,7 +96,19 @@ impl Item {
         self.kind == "plugin"
     }
 
+    pub fn title(&self) -> String {
+        let name = self.label().0;
+        if self.category.is_empty() && self.name.ends_with(".bundle") {
+            name.replace('_', " ").trim().to_owned()
+        } else {
+            name.to_owned()
+        }
+    }
+
     pub fn label(&self) -> (&str, &str, u32) {
+        if !self.category.is_empty() {
+            return (&self.name, &self.category, 0x5246ae);
+        }
         match self.name.as_str() {
             "paintoppresets" => ("笔刷预设", "笔刷引擎参数和预设", 0x674ab1),
             "brushes" => ("笔尖", "笔刷形状素材", 0x13745c),
@@ -139,13 +168,28 @@ impl Item {
             "manual" => ("手动维护", 0x85502c),
             "tracked" => ("已托管", 0x33617d),
             "unreleased" => ("未发布", 0x865a25),
+            "source_only" => ("仅查看来源", 0x85502c),
             "absent" => ("未安装", 0x666577),
             _ => ("待核实", 0x953a32),
         }
     }
 
+    pub fn installed(&self) -> bool {
+        !matches!(
+            self.status.as_str(),
+            "absent" | "source_only" | "removed" | "unreleased"
+        )
+    }
+
     pub fn action(&self) -> Option<Job> {
         match (self.plugin(), self.status.as_str()) {
+            (false, "absent")
+                if matches!(self.kind.as_str(), "web" | "head" | "release")
+                    && self.name.ends_with(".bundle")
+                    && self.url.starts_with("https://") =>
+            {
+                Some(Job::InstallBrush(self.name.clone()))
+            }
             (true, "absent") => Some(Job::Install(self.name.clone())),
             (true, "update") => Some(Job::Update(self.name.clone())),
             (true, "removed") => Some(Job::Restore(self.name.clone())),
@@ -156,12 +200,12 @@ impl Item {
 
 #[derive(Clone, PartialEq)]
 pub enum Job {
-    Browse(String),
     Read,
     Check,
     Verify,
     All,
     Install(String),
+    InstallBrush(String),
     Update(String),
     Toggle(String, bool),
     Uninstall(String),
@@ -179,17 +223,17 @@ impl Job {
     pub fn writes(&self) -> bool {
         !matches!(
             self,
-            Self::Read | Self::Check | Self::Verify | Self::Diagnose | Self::Browse(_)
+            Self::Read | Self::Check | Self::Verify | Self::Diagnose
         )
     }
     pub fn title(&self) -> &'static str {
         match self {
-            Self::Browse(_) => "浏览素材",
             Self::Read => "刷新本地",
             Self::Check => "检查更新",
             Self::Verify => "验证笔刷库",
             Self::All => "更新托管项",
             Self::Install(_) => "安装维护版",
+            Self::InstallBrush(_) => "获取并安装笔刷包",
             Self::Update(_) => "更新此插件",
             Self::Toggle(_, true) => "启用",
             Self::Toggle(_, false) => "停用",
@@ -205,7 +249,7 @@ impl Job {
         }
     }
 
-    pub fn run(&self) -> Result<(Option<Library>, String)> {
+    fn command() -> Result<Command> {
         let bin =
             env::current_exe()?.with_file_name(format!("krita-plugins{}", env::consts::EXE_SUFFIX));
         let dir = bin.parent().context("找不到应用目录")?;
@@ -228,58 +272,63 @@ impl Job {
             "PATH",
             "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         );
-        if let Self::Browse(request) = self {
-            use std::io::Write;
-            use std::process::Stdio;
-            let mut python = Command::new(if cfg!(windows) {
-                "python.exe"
-            } else {
-                "python3"
-            });
-            python.current_dir(cmd.get_current_dir().unwrap()).args([
-                "-X",
-                "utf8",
-                "-I",
-                "-B",
-                "crates/processor/src/assets.py",
-            ]);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                python.creation_flags(0x08000000);
-            }
-            #[cfg(target_os = "macos")]
-            python.env(
-                "PATH",
-                "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-            );
-            let mut child = python
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()?;
-            let sent = child.stdin.take().unwrap().write_all(request.as_bytes());
-            let out = child.wait_with_output()?;
-            ensure!(
-                out.status.success(),
-                "{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            sent?;
-            let page: Library = serde_json::from_slice(&out.stdout)?;
-            let msg = format!(
-                "{} 项素材 · 按类型和内容合并展示 · 原文件保持不变",
-                page.total
-            );
-            return Ok((Some(page), msg));
+        Ok(cmd)
+    }
+
+    pub fn browse(request: &str) -> Result<Library> {
+        let cmd = Self::command()?;
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut python = Command::new(if cfg!(windows) {
+            "python.exe"
+        } else {
+            "python3"
+        });
+        python.current_dir(cmd.get_current_dir().unwrap()).args([
+            "-X",
+            "utf8",
+            "-I",
+            "-B",
+            "crates/processor/src/assets.py",
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            python.creation_flags(0x08000000);
         }
+        #[cfg(target_os = "macos")]
+        python.env(
+            "PATH",
+            "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        );
+        let mut child = python
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let sent = child.stdin.take().unwrap().write_all(request.as_bytes());
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            let error = String::from_utf8_lossy(&out.stderr);
+            if error.contains("请先启动 Krita") {
+                bail!("请先启动 Krita 建立素材索引，然后点「重新读取」。")
+            }
+            bail!("{}", error.lines().last().unwrap_or("读取失败，请重试。"))
+        }
+        sent?;
+        let page: Library = serde_json::from_slice(&out.stdout)?;
+        Ok(page)
+    }
+
+    pub fn run(&self) -> Result<(Option<Library>, String)> {
+        let mut cmd = Self::command()?;
         match self {
-            Self::Browse(_) => unreachable!(),
             Self::Read => cmd.arg("inventory"),
             Self::Check => cmd.args(["inventory", "--online"]),
             Self::Verify => cmd.args(["brushes", "verify"]).arg(resource_dir()?),
             Self::All => cmd.arg("update"),
             Self::Install(name) => cmd.arg("install").arg(name),
+            Self::InstallBrush(name) => cmd.arg("install-brush").arg(name),
             Self::Update(name) => cmd.arg("update").arg(name),
             Self::Toggle(name, enable) => cmd
                 .arg(if *enable { "enable" } else { "disable" })
@@ -332,8 +381,15 @@ impl Job {
         }
         let log = String::from_utf8_lossy(&out.stdout).into_owned();
         if self.writes() {
-            let (lib, _) = Self::Read.run().context("写入完成，但重新读取资源失败")?;
-            Ok((lib, log))
+            match Self::Read.run() {
+                Ok((lib, _)) => Ok((lib, log)),
+                Err(err) => Ok((
+                    None,
+                    format!(
+                        "操作已执行，但未能刷新清单。请先刷新本地，勿重复操作。\n{err:#}\n{log}"
+                    ),
+                )),
+            }
         } else {
             Ok((None, log))
         }
@@ -368,10 +424,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_catalog_plugins_can_offer_single_writes() {
+    fn friendly_pack_titles_keep_the_original_install_target() {
+        let item = Item {
+            name: "Ink_Pro_Artist.bundle".into(),
+            kind: "web".into(),
+            url: "https://example.org/ink".into(),
+            status: "absent".into(),
+            ..Default::default()
+        };
+        assert_eq!(item.title(), "Ink Pro Artist");
+        assert!(item.matches("ink artist") && item.matches("Ink_Pro_Artist.bundle"));
+        assert_eq!(item.key(), "pack/Ink_Pro_Artist.bundle");
+        assert!(matches!(item.action(), Some(Job::InstallBrush(n)) if n == item.name));
+    }
+
+    #[test]
+    fn only_catalog_items_can_offer_single_writes() {
         let mut item = Item {
             enabled: false,
-            preview: String::new(),
+            preview: None,
             name: "ink".into(),
             kind: "plugin".into(),
             status: "local".into(),
@@ -388,6 +459,17 @@ mod tests {
         assert!(matches!(item.action(), Some(Job::Update(_))));
         item.kind = "web".into();
         assert!(item.action().is_none());
+        item.name = "Ink.bundle".into();
+        item.status = "absent".into();
+        item.url = "https://example.org/ink".into();
+        assert!(matches!(item.action(), Some(Job::InstallBrush(_))));
+        item.status = "source_only".into();
+        assert!(!item.installed() && item.action().is_none());
+        item.status = "absent".into();
+        for kind in ["manual", "pool", "local", "shipped"] {
+            item.kind = kind.into();
+            assert!(item.action().is_none());
+        }
         assert!(validate_link("file:///tmp/test").is_err());
     }
 }

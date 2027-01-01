@@ -339,7 +339,9 @@ fn bundled_root(exe: &Path) -> Result<Option<std::path::PathBuf>> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
-        println!("cargo plugins inventory [--online] | install MODULE | update [MODULE]");
+        println!(
+            "cargo plugins inventory [--online] | install MODULE | update [MODULE] | install-brush NAME.bundle"
+        );
         println!(
             "cargo plugins enable|disable|uninstall|restore MODULE | repair | passed | reproduced | resume | diagnose | export | import"
         );
@@ -365,6 +367,7 @@ fn main() -> Result<()> {
         || matches!(
             mode,
             "update"
+                | "install-brush"
                 | "inventory"
                 | "repair"
                 | "passed"
@@ -402,7 +405,10 @@ fn main() -> Result<()> {
         });
         cmd.current_dir(root)
             .args(["-X", "utf8", "-I", "-B", "crates/processor/src/update.py"]);
-        if single {
+        if mode == "install-brush" {
+            let name = args.get(1).context("expected brush bundle name")?;
+            cmd.arg("--install-brush").arg(name);
+        } else if single {
             let name = args.get(1).context("expected plugin name")?;
             ensure!(
                 catalog.contains_key(name) || EXTRAS.contains(&name.as_str()),

@@ -288,6 +288,8 @@ class Shelf(unittest.TestCase):
         text = b'preset\0\0' + zlib.compress(b'<Preset paintopid="ink"><param name="size">12</param>'
                                           b'<param name="hash"><![CDATA[a\x1cb]]></param></Preset>')
         data = b"\x89PNG\r\n\x1a\n" + len(text).to_bytes(4, "big") + b"zTXt" + text + bytes(4)
+        truncated = data[:8] + (len(text)-1).to_bytes(4, "big") + b"zTXt" + text[:-1] + bytes(4)
+        self.assertEqual(assets["parameters"](truncated), {})
         digest = hashlib.md5(data, usedforsecurity=False).hexdigest()
         with ZipFile(self.root/"demo.bundle", "w") as bundle:
             bundle.writestr("paintoppresets/demo.kpp", data)
@@ -312,6 +314,80 @@ class Shelf(unittest.TestCase):
         self.assertEqual(browse(starred=True, favorites=["paintoppresets/"+digest])["total"], 1)
         for pack, expected in [("../demo.bundle", digest), ("demo.bundle", "old")]:
             self.assertFalse(assets["preset_info"](self.root, pack, "demo.kpp", expected, manage["plain"]))
+
+    def test_asset_discovery(self):
+        import base64
+        from contextlib import closing
+        import sqlite3
+        backend = "crates/processor/src/assets.py"
+        page = runpy.run_path(backend)["page"]
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+                               "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        index = self.root/"resourcecache.sqlite"
+        with closing(sqlite3.connect(index, isolation_level=None)) as db:
+            db.executescript("""
+                CREATE TABLE tags(id, name, active);
+                INSERT INTO tags VALUES (1,'Ink',1),(2,'Inking',1),(3,'ink',1),(4,'Straße',1),
+                    (5,'Hidden',0),(6,'  ',1),(7,NULL,1),(8,CAST(x'FF' AS TEXT),1),(9,'Twin',1);
+                CREATE TABLE resource_tags(resource_id, tag_id, active);
+                INSERT INTO resource_tags VALUES (1,1,1),(2,1,1),(2,3,1),(3,2,1),(2,4,1),
+                    (1,5,1),(1,6,1),(1,7,1),(1,8,1),(1,4,0),(25,9,1);
+                CREATE TABLE storages(id, location, active);
+                INSERT INTO storages VALUES (1,'Packs/A.bundle',1),(2,'Z.bundle',1);
+                CREATE TABLE resource_types(id,name);
+                INSERT INTO resource_types VALUES (1,'paintoppresets'),(2,'brushes'),(3,'patterns');
+                CREATE TABLE resources(id INTEGER PRIMARY KEY, name, filename, md5sum,
+                    resource_type_id, storage_id, status, temporary, thumbnail);
+                INSERT INTO resources VALUES (25,'Twin','copy.kpp','d1',1,2,1,0,NULL),
+                    (26,'Bad',x'FF','bad',1,2,1,0,NULL),(27,'Bad','bad',x'FF',1,2,1,0,NULL);
+            """)
+            invalid = {1: "not a blob", 7: png[:24], 11: png + bytes(1 << 20), 24: png[:44] + b"?" + png[45:]}
+            for i in range(1, 25):
+                kind = 1 if i <= 6 else 2 if i <= 10 else 3
+                db.execute("INSERT INTO resources VALUES (?,?,?,?,?,?,1,0,?)",
+                           (i, f"Item {i:02}", f"{i}.kpp", f"d{i}", kind, 1 + i % 2, invalid.get(i, png)))
+            for i in range(10, 20):
+                db.execute("INSERT INTO tags VALUES (?,?,1)", (i, f"Paper {i}"))
+                db.execute("INSERT INTO resource_tags VALUES (?,?,1)", (i, i))
+
+        def browse(**kw):
+            return page(self.root, {"page": 0, **kw}, manage["plain"])
+
+        original = index.read_bytes()
+        default = browse()
+        self.assertEqual((default["total"], default["pages"], len(default["rows"])), (24, 2, 18))
+        self.assertEqual(default, browse(sort="unknown"))
+        self.assertEqual(default["tags"][0], "Ink")
+        self.assertEqual(len(default["tags"]), 8)
+        self.assertEqual([i for i, row in enumerate(default["rows"], 1) if not row["preview"]], [1, 7, 11])
+        self.assertFalse(browse(query="24.kpp")["rows"][0]["preview"])
+        self.assertEqual([r["pin"] for r in browse(sort="recent")["rows"][:3]], ["d1", "d24", "d23"])
+        self.assertEqual([r["pin"] for r in browse(sort="source")["rows"][:3]], ["d2", "d4", "d6"])
+        self.assertEqual(browse(tag="iNk")["total"], 2)
+        self.assertCountEqual(browse(tag="iNk")["tags"], ["Ink", "Straße"])
+        self.assertEqual(browse(tag="Twin")["rows"][0]["pin"], "d1")
+        self.assertEqual(browse(source="a")["total"], 0)
+        request = dict(sort="discover", tag="STRASSE", source="a.BUNDLE", page=88,
+                       query="Item ink", kind="paintoppresets", starred=True, favorites=["paintoppresets/d2"])
+        response = json.loads(subprocess.check_output([sys.executable, "-X", "utf8", "-I", "-B", backend],
+                                                     input=json.dumps(request).encode(), env=self.env))
+        self.assertEqual((response["page"], response["total"]), (0, 1))
+        self.assertEqual(response["rows"][0]["pin"], "d2")
+        self.assertCountEqual(response["tags"], ["Ink", "Straße"])
+        self.assertEqual(browse(**dict(request, source="z.bundle"))["tags"], [])
+        first = browse(sort="discover")
+        self.assertEqual(first, browse(sort="discover"))
+        lead = first["rows"][:5]
+        self.assertEqual([r["kind"] for r in lead[::2]], ["paintoppresets"] * 3)
+        self.assertEqual(len({r["kind"] for r in lead}), 3)
+        self.assertEqual(len({r["source"] for r in lead[::2]}), 2)
+        single_pack = browse(sort="discover", source="A.bundle")["rows"]
+        self.assertEqual([row["kind"] for row in single_pack[:5]], [row["kind"] for row in lead])
+        self.assertTrue(all(r["preview"] for r in first["rows"]))
+        tail = browse(sort="discover", page=1)
+        self.assertEqual(first["tags"], tail["tags"])
+        self.assertCountEqual([r["pin"] for r in first["rows"] + tail["rows"]], [f"d{i}" for i in range(1, 25)])
+        self.assertEqual(index.read_bytes(), original)
 
     def test_nested_bundle_parameters(self):
         from contextlib import closing
@@ -368,6 +444,9 @@ class Shelf(unittest.TestCase):
         for path, data in original.items():
             self.assertEqual(path.read_bytes(), data)
         self.assertFalse((self.root/packs[-1]).exists())
+        bad = "bad-encoding.bundle"
+        bad_digest = bundle(self.root/bad, b'<?xml version="1.0" encoding="bogus"?><Preset/>')
+        self.assertFalse(assets["preset_info"](self.root, bad, "demo.kpp", bad_digest, manage["plain"]))
 
         # Give traversal/absolute/symlink cases real matching bytes, so skipping
         # the path guard would make the test fail rather than return a missing file.
@@ -511,6 +590,185 @@ class Shelf(unittest.TestCase):
             self.assertFalse(enabled())
             invoke("enable",name)
             self.assertEqual(self.rc.read_bytes(), self.body)
+
+    def test_install_brush(self):
+        import hashlib
+        from zipfile import ZipFile
+        bundle = scope["bundles"]
+        pack = "Ink demo.bundle"
+        dest, source = self.root/pack, self.home/pack
+        record, catalog = self.state/"installed.json", self.home/"brushes.json"
+        original = record.read_bytes()
+        key = "paintoppresets/ink.kpp"
+        md5 = hashlib.md5(b"ink", usedforsecurity=False).hexdigest()
+        manifest = (f'<m:manifest xmlns:m="{bundle["NS"]}"><m:file-entry m:full-path="/"/>'
+                    f'<m:file-entry m:full-path="{key}" m:md5sum="{md5}"/></m:manifest>')
+        files = {"mimetype": bundle["MEDIA"], key: b"ink", bundle["MANIFEST"]: manifest.encode()}
+        bundle["write"](source, files)
+        item = dict(kind="web", sha256=scope["sha"](source), content=bundle["content_id"](files),
+                    download="https://file.garden/demo", member="")
+        self.enterContext(patch.dict(scope, BRUSH_CATALOG=catalog, api=self.fail,
+                                     prepare_plugins=self.fail, remote_brushes=self.fail))
+        self.enterContext(patch.dict(bundle, fetch_web=lambda _, path, cache: path.write_bytes(source.read_bytes())))
+
+        def install(target=pack, **changes):
+            catalog.write_text(json.dumps({pack: {**item, **changes}}))
+            update(self.root, [], brush=target)
+
+        with patch.dict(scope, SOURCE_ONLY={item["sha256"]}), self.assertRaisesRegex(ValueError, "Incomplete standalone"):
+            install()
+        self.assertFalse(dest.exists())
+        with patch.dict(os.environ, self.env):
+            rows = scope["inventory"](self.root, [], False)["rows"]
+            pins = json.loads(Path("brushes.json").read_bytes())
+            for row in rows:
+                if row["name"] in pins:
+                    blocked = pins[row["name"]].get("sha256") in scope["SOURCE_ONLY"]
+                    self.assertEqual(row["status"], "source_only" if blocked else "absent")
+        for target in ("../"+pack, "unknown.bundle", "https://example.test/ink.bundle"):
+            with self.assertRaises(ValueError):
+                install(target)
+        for changes in [dict(kind="manual"), dict(kind="shipped"), dict(sha256="0"*64), dict(content="0"*64)]:
+            with self.assertRaises(ValueError):
+                install(**changes)
+        with patch.dict(scope, running=lambda: True), self.assertRaises(ValueError):
+            install()
+        repair = self.state/"repair.json"
+        repair.touch()
+        with self.assertRaisesRegex(ValueError, "repair"):
+            install()
+        repair.unlink()
+        nested = self.root/"packs"/"other.BUNDLE"
+        nested.parent.mkdir()
+        with ZipFile(nested, "w") as z:
+            z.writestr("paintoppresets/old/INK.kpp", b"local")
+        with self.assertRaisesRegex(ValueError, "collides"):
+            install()
+        nested.unlink()
+        loose = self.root/"paintoppresets"/"old"/"INK.kpp"
+        loose.parent.mkdir(parents=True)
+        loose.write_bytes(b"local")
+        with self.assertRaisesRegex(ValueError, "loose"):
+            install()
+        self.assertEqual(loose.read_bytes(), b"local")
+        loose.unlink()
+        sha = scope["sha"]
+        with patch.dict(scope, sha=lambda p: "bad" if p == dest else sha(p)), self.assertRaisesRegex(ValueError, "readback"):
+            install()
+        self.assertFalse(dest.exists())
+        self.assertEqual(record.read_bytes(), original)
+        link = os.link
+        def race(src, target):
+            target.write_bytes(b"concurrent")
+            link(src, target)
+        with patch("os.link", side_effect=race), self.assertRaises(FileExistsError):
+            install()
+        self.assertEqual(dest.read_bytes(), b"concurrent")
+        self.assertEqual(record.read_bytes(), original)
+        dest.unlink()
+        if sys.platform != "win32":
+            dest.symlink_to(self.home/"missing")
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                install()
+            dest.unlink()
+        install()
+        self.assertEqual(dest.read_bytes(), source.read_bytes())
+        receipt = json.loads(record.read_bytes())
+        self.assertEqual(receipt["brushes"], {pack: item["sha256"]})
+        self.assertEqual(receipt["plugins"], self.receipt["plugins"])
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            install()
+        self.assertEqual(self.rc.read_bytes(), self.body)
+        dest.unlink()
+        record.unlink()
+        endpoints = []
+        def fetch(endpoint, path):
+            endpoints.append(endpoint)
+            path.write_bytes(source.read_bytes())
+        with patch.dict(scope, fetch_file=fetch):
+            install(kind="head", repo="artist/ink", revision="a"*40)
+            dest.unlink()
+            install(kind="release", repo="artist/ink", asset=12)
+        self.assertEqual(endpoints, ["https://raw.githubusercontent.com/artist/ink/"+"a"*40+"/Ink%20demo.bundle",
+                                     "repos/artist/ink/releases/assets/12"])
+        if scope["WIN"]:
+            self.assertEqual(json.loads(record.read_bytes()), dict(version="0.0.0", plugins={}, incoming={},
+                                                                   brushes={pack: item["sha256"]}))
+
+    def test_asset_discovery(self):
+        import base64
+        from contextlib import closing
+        import sqlite3
+        backend = "crates/processor/src/assets.py"
+        page = runpy.run_path(backend)["page"]
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+                               "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        index = self.root/"resourcecache.sqlite"
+        with closing(sqlite3.connect(index, isolation_level=None)) as db:
+            db.executescript("""
+                CREATE TABLE tags(id, name, active);
+                INSERT INTO tags VALUES (1,'Ink',1),(2,'Inking',1),(3,'ink',1),(4,'Straße',1),
+                    (5,'Hidden',0),(6,'  ',1),(7,NULL,1),(8,CAST(x'FF' AS TEXT),1),(9,'Twin',1);
+                CREATE TABLE resource_tags(resource_id, tag_id, active);
+                INSERT INTO resource_tags VALUES (1,1,1),(2,1,1),(2,3,1),(3,2,1),(2,4,1),
+                    (1,5,1),(1,6,1),(1,7,1),(1,8,1),(1,4,0),(25,9,1);
+                CREATE TABLE storages(id, location, active);
+                INSERT INTO storages VALUES (1,'Packs/A.bundle',1),(2,'Z.bundle',1);
+                CREATE TABLE resource_types(id,name);
+                INSERT INTO resource_types VALUES (1,'paintoppresets'),(2,'brushes'),(3,'patterns');
+                CREATE TABLE resources(id INTEGER PRIMARY KEY, name, filename, md5sum,
+                    resource_type_id, storage_id, status, temporary, thumbnail);
+                INSERT INTO resources VALUES (25,'Twin','copy.kpp','d1',1,2,1,0,NULL),
+                    (26,'Bad',x'FF','bad',1,2,1,0,NULL),(27,'Bad','bad',x'FF',1,2,1,0,NULL);
+            """)
+            invalid = {1: "not a blob", 7: png[:24], 11: png + bytes(1 << 20), 24: png[:44] + b"?" + png[45:]}
+            for i in range(1, 25):
+                kind = 1 if i <= 6 else 2 if i <= 10 else 3
+                db.execute("INSERT INTO resources VALUES (?,?,?,?,?,?,1,0,?)",
+                           (i, f"Item {i:02}", f"{i}.kpp", f"d{i}", kind, 1 + i % 2, invalid.get(i, png)))
+            for i in range(10, 20):
+                db.execute("INSERT INTO tags VALUES (?,?,1)", (i, f"Paper {i}"))
+                db.execute("INSERT INTO resource_tags VALUES (?,?,1)", (i, i))
+
+        def browse(**kw):
+            return page(self.root, {"page": 0, **kw}, manage["plain"])
+
+        original = index.read_bytes()
+        default = browse()
+        self.assertEqual((default["total"], default["pages"], len(default["rows"])), (24, 2, 18))
+        self.assertEqual(default, browse(sort="unknown"))
+        self.assertEqual(default["tags"][0], "Ink")
+        self.assertEqual(len(default["tags"]), 8)
+        self.assertEqual([i for i, row in enumerate(default["rows"], 1) if not row["preview"]], [1, 7, 11])
+        self.assertFalse(browse(query="24.kpp")["rows"][0]["preview"])
+        self.assertEqual([r["pin"] for r in browse(sort="recent")["rows"][:3]], ["d1", "d24", "d23"])
+        self.assertEqual([r["pin"] for r in browse(sort="source")["rows"][:3]], ["d2", "d4", "d6"])
+        self.assertEqual(browse(tag="iNk")["total"], 2)
+        self.assertCountEqual(browse(tag="iNk")["tags"], ["Ink", "Straße"])
+        self.assertEqual(browse(tag="Twin")["rows"][0]["pin"], "d1")
+        self.assertEqual(browse(source="a")["total"], 0)
+        request = dict(sort="discover", tag="STRASSE", source="a.BUNDLE", page=88,
+                       query="Item ink", kind="paintoppresets", starred=True, favorites=["paintoppresets/d2"])
+        response = json.loads(subprocess.check_output([sys.executable, "-X", "utf8", "-I", "-B", backend],
+                                                     input=json.dumps(request).encode(), env=self.env))
+        self.assertEqual((response["page"], response["total"]), (0, 1))
+        self.assertEqual(response["rows"][0]["pin"], "d2")
+        self.assertCountEqual(response["tags"], ["Ink", "Straße"])
+        self.assertEqual(browse(**dict(request, source="z.bundle"))["tags"], [])
+        first = browse(sort="discover")
+        self.assertEqual(first, browse(sort="discover"))
+        lead = first["rows"][:5]
+        self.assertEqual([r["kind"] for r in lead[::2]], ["paintoppresets"] * 3)
+        self.assertEqual(len({r["kind"] for r in lead}), 3)
+        self.assertEqual(len({r["source"] for r in lead[::2]}), 2)
+        single_pack = browse(sort="discover", source="A.bundle")["rows"]
+        self.assertEqual([row["kind"] for row in single_pack[:5]], [row["kind"] for row in lead])
+        self.assertTrue(all(r["preview"] for r in first["rows"]))
+        tail = browse(sort="discover", page=1)
+        self.assertEqual(first["tags"], tail["tags"])
+        self.assertCountEqual([r["pin"] for r in first["rows"] + tail["rows"]], [f"d{i}" for i in range(1, 25)])
+        self.assertEqual(index.read_bytes(), original)
+
 
 
 if __name__ == "__main__":
